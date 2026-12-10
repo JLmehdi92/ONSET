@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mobx/mobx.dart';
 import 'package:onset/apis/bttv_api.dart';
@@ -10,6 +11,8 @@ import 'package:onset/models/badges.dart';
 import 'package:onset/models/cheermote.dart';
 import 'package:onset/models/emotes.dart';
 import 'package:onset/models/shared_chat_session.dart';
+import 'package:onset/models/third_party_cosmetics.dart';
+import 'package:onset/models/third_party_events.dart';
 import 'package:onset/models/user.dart';
 import 'package:onset/stores/global_assets_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -37,7 +40,23 @@ abstract class ChatAssetsStoreBase with Store {
   final GlobalAssetsStore globalAssetsStore;
 
   /// Contains any custom FFZ mod and vip badges for the channel.
-  RoomFFZ? ffzRoomInfo;
+  RoomFFZ? get ffzRoomInfo => _ffzRoomInfo;
+  set ffzRoomInfo(RoomFFZ? room) {
+    _ffzRoomInfo = room;
+    _ffzRoomBadgeIdsByUser = room?.badgeIdsByUser ?? const {};
+  }
+
+  RoomFFZ? _ffzRoomInfo;
+  var _ffzRoomBadgeIdsByUser = const <String, List<String>>{};
+
+  List<ChatBadge>? ffzRoomBadgesFor(String? userId) {
+    if (!showFfzRoomBadges || userId == null) return null;
+    final badgeIds = _ffzRoomBadgeIdsByUser[userId];
+    final definitions = globalAssetsStore.ffzBadgeDefinitions;
+    if (badgeIds == null || definitions == null) return null;
+    final badges = [for (final id in badgeIds) ?definitions[id]];
+    return badges.isEmpty ? null : badges;
+  }
 
   String? sevenTvEmoteSetId;
 
@@ -48,6 +67,8 @@ abstract class ChatAssetsStoreBase with Store {
   final sharedSevenTvSetIds = ObservableMap<String, String>();
 
   final channelIdToUserTwitch = ObservableMap<String, UserTwitch>();
+
+  final sharedChatChannelIds = ObservableList<String>();
 
   @computed
   List<Emote> get bttvEmotes =>
@@ -109,8 +130,43 @@ abstract class ChatAssetsStoreBase with Store {
       globalAssetsStore.ffzBadges;
 
   /// The map of user IDs to their 7TV badges.
-  @readonly
-  var _userTo7TVBadges = <String, List<ChatBadge>>{};
+  Map<String, List<ChatBadge>> get userTo7TVBadges => _userTo7TVBadges;
+  final _userTo7TVBadges = ObservableMap<String, List<ChatBadge>>();
+
+  final userTo7TVPaint = ObservableMap<String, NamePaint>();
+
+  final userToPersonalEmotes = ObservableMap<String, Map<String, Emote>>();
+
+  NamePaint? paintFor(String? userId) =>
+      userId == null ? null : userTo7TVPaint[userId];
+
+  String? sevenTvUserId;
+
+  String? bttvChannelId;
+
+  var showSevenTvBadges = true;
+  var showSevenTvPaints = true;
+  var showSevenTvPersonalEmotes = true;
+  var showBttvPersonalEmotes = true;
+  var showFfzRoomBadges = true;
+
+  void Function(String setId)? onPersonalEmoteSetSeen;
+
+  final _sevenTvPaintDefinitions = <String, NamePaint>{};
+  final _sevenTvBadgeDefinitions = <String, ChatBadge>{};
+  final _sevenTvPersonalSetOwners = <String, Set<String>>{};
+  final _bttvPersonalEmotes = <String, Map<String, Emote>>{};
+  final _sevenTvPersonalEmotes = <String, Map<String, Emote>>{};
+  final _lookedUpChatters = <String>{};
+
+  bool get _wantsSevenTvLookups =>
+      showSevenTvBadges || showSevenTvPaints || showSevenTvPersonalEmotes;
+
+  Map<String, Emote>? personalEmotesFor(String? userId) =>
+      userId == null ? null : userToPersonalEmotes[userId];
+
+  Set<String> get sevenTvPersonalSetIds =>
+      _sevenTvPersonalSetOwners.keys.toSet();
 
   /// The map of user IDs to their BTTV badge (from global store).
   Map<String, ChatBadge> get userToBTTVBadges => globalAssetsStore.bttvBadges;
@@ -201,25 +257,30 @@ abstract class ChatAssetsStoreBase with Store {
               twitchApi
                   .getEmotesChannel(id: channelId)
                   .then((emotes) {
-                    _userEmoteSectionToEmotes.update(
-                      UserEmoteSection.channel,
-                      (existingEmoteSet) => [...existingEmoteSet, ...emotes],
-                      ifAbsent: () => emotes.toList(),
-                    );
+                    _userEmoteSectionToEmotes = {
+                      ..._userEmoteSectionToEmotes,
+                      UserEmoteSection.channel: emotes.toList(),
+                    };
                     return emotes;
                   })
                   .catchError(onEmoteError),
             if (show7TVEmotes)
               sevenTVApi
-                  .getEmotesChannel(id: channelId)
-                  .then((data) {
-                    final (setId, emotes) = data;
-                    sevenTvEmoteSetId = setId;
-                    return emotes;
+                  .getChannel(id: channelId)
+                  .then((channel) {
+                    sevenTvEmoteSetId = channel.setId;
+                    sevenTvUserId = channel.userId;
+                    return channel.emotes;
                   })
                   .catchError(onEmoteError),
             if (showBTTVEmotes)
-              bttvApi.getEmotesChannel(id: channelId).catchError(onEmoteError),
+              bttvApi
+                  .getEmotesChannel(id: channelId)
+                  .then((emotes) {
+                    bttvChannelId = channelId;
+                    return emotes;
+                  })
+                  .catchError(onEmoteError),
             if (showFFZEmotes)
               ffzApi
                   .getRoomInfo(id: channelId)
@@ -332,7 +393,18 @@ abstract class ChatAssetsStoreBase with Store {
       return <String>[];
     }
 
-    if (sharedSession == null) return <String>[];
+    if (sharedSession == null) {
+      runInAction(sharedChatChannelIds.clear);
+      return <String>[];
+    }
+
+    runInAction(
+      () => sharedChatChannelIds
+        ..clear()
+        ..addAll(
+          sharedSession!.participants.map((p) => p.broadcasterId).toSet(),
+        ),
+    );
 
     final newParticipantIds = <String>[];
     for (final participant in sharedSession.participants) {
@@ -487,6 +559,7 @@ abstract class ChatAssetsStoreBase with Store {
       ),
     );
 
+    final sections = <String, List<Emote>>{};
     for (final emoteSet in userEmotes) {
       if (emoteSet.isNotEmpty) {
         if (emoteSet.first.type == EmoteType.twitchSub) {
@@ -494,27 +567,27 @@ abstract class ChatAssetsStoreBase with Store {
 
           // Check for tuurbo emote sets (e.g., monkey set).
           if (ownerId == 'twitch') {
-            _userEmoteSectionToEmotes.update(
+            sections.update(
               UserEmoteSection.global,
               (existingEmoteSet) => [...existingEmoteSet, ...emoteSet],
               ifAbsent: () => emoteSet,
             );
           } else {
             final owner = await twitchApi.getUser(id: ownerId);
-            _userEmoteSectionToEmotes.update(
+            sections.update(
               owner.displayName,
               (existingEmoteSet) => [...existingEmoteSet, ...emoteSet],
               ifAbsent: () => emoteSet,
             );
           }
         } else if (emoteSet.first.type == EmoteType.twitchGlobal) {
-          _userEmoteSectionToEmotes.update(
+          sections.update(
             UserEmoteSection.global,
             (existingEmoteSet) => [...existingEmoteSet, ...emoteSet],
             ifAbsent: () => emoteSet,
           );
         } else if (emoteSet.first.type == EmoteType.twitchUnlocked) {
-          _userEmoteSectionToEmotes.update(
+          sections.update(
             UserEmoteSection.unlocked,
             (existingEmoteSet) => [...existingEmoteSet, ...emoteSet],
             ifAbsent: () => emoteSet,
@@ -526,7 +599,17 @@ abstract class ChatAssetsStoreBase with Store {
         }
       }
     }
+    _userEmoteSectionToEmotes = {
+      UserEmoteSection.channel:
+          ?_userEmoteSectionToEmotes[UserEmoteSection.channel],
+      ...sections,
+    };
   }
+
+  @action
+  void removeRecentEmote(Emote emote) => _recentEmotes.removeWhere(
+    (recent) => recent.name == emote.name && recent.type == emote.type,
+  );
 
   /// Adds a channel emote (e.g., from a live 7TV event).
   /// Mutates the observable `_channelEmoteToObject` so `emoteToObject` recomputes.
@@ -540,6 +623,271 @@ abstract class ChatAssetsStoreBase with Store {
   @action
   void removeChannelEmote(String emoteName) {
     _channelEmoteToObject.remove(emoteName);
+  }
+
+  @action
+  void configureCosmetics({
+    required bool sevenTvBadges,
+    required bool sevenTvPaints,
+    required bool sevenTvPersonalEmotes,
+    required bool bttvPersonalEmotes,
+    required bool ffzRoomBadges,
+  }) {
+    showSevenTvBadges = sevenTvBadges;
+    showSevenTvPaints = sevenTvPaints;
+    showSevenTvPersonalEmotes = sevenTvPersonalEmotes;
+    showBttvPersonalEmotes = bttvPersonalEmotes;
+    showFfzRoomBadges = ffzRoomBadges;
+    if (!sevenTvBadges) _userTo7TVBadges.clear();
+    if (!sevenTvPaints) userTo7TVPaint.clear();
+    if (!sevenTvPersonalEmotes) _sevenTvPersonalEmotes.clear();
+    if (!bttvPersonalEmotes) _bttvPersonalEmotes.clear();
+    _refreshPersonalEmotes();
+    if (_wantsSevenTvLookups) {
+      final chatters = _lookedUpChatters.toList();
+      _lookedUpChatters.clear();
+      chatters.forEach(noteChatter);
+    }
+  }
+
+  RoomFFZ? get ffzRoomBadges => showFfzRoomBadges ? ffzRoomInfo : null;
+
+  void noteChatter(String? userId) {
+    if (userId == null || userId.isEmpty || !_wantsSevenTvLookups) return;
+    if (!_lookedUpChatters.add(userId)) return;
+    globalAssetsStore.sevenTvCosmetics
+        .lookup(userId)
+        .then((cosmetics) => _applySevenTvCosmetics(userId, cosmetics));
+  }
+
+  @action
+  void _applySevenTvCosmetics(String userId, SevenTvUserCosmetics cosmetics) {
+    if (cosmetics.badge case final badge? when showSevenTvBadges) {
+      _setBadge(userId, badge);
+    }
+    if (cosmetics.paint case final paint?
+        when showSevenTvPaints && paint.isDrawable) {
+      _setPaint(userId, paint);
+    }
+    _trimPerUserMaps();
+    final setId = cosmetics.personalSetId;
+    if (setId != null && showSevenTvPersonalEmotes) {
+      _ownPersonalSet(userId, setId);
+      _sevenTvPersonalEmotes.remove(userId);
+      _sevenTvPersonalEmotes[userId] = {
+        for (final emote in cosmetics.personalEmotes) emote.name: emote,
+      };
+      _refreshPersonalEmotes(userId);
+    }
+  }
+
+  void _setBadge(String userId, ChatBadge badge) {
+    if (_userTo7TVBadges[userId]?.singleOrNull == badge) return;
+    _userTo7TVBadges.remove(userId);
+    _userTo7TVBadges[userId] = [badge];
+  }
+
+  void _setPaint(String userId, NamePaint paint) {
+    if (userTo7TVPaint[userId] == paint) return;
+    userTo7TVPaint.remove(userId);
+    userTo7TVPaint[userId] = paint;
+  }
+
+  void _ownPersonalSet(String userId, String setId) {
+    final owners = _sevenTvPersonalSetOwners.putIfAbsent(setId, () {
+      onPersonalEmoteSetSeen?.call(setId);
+      return <String>{};
+    });
+    owners.add(userId);
+  }
+
+  @action
+  void defineSevenTvCosmetic(SevenTvCosmeticCreated cosmetic) {
+    if (cosmetic.paint case final paint?) {
+      _sevenTvPaintDefinitions[cosmetic.id] = paint;
+    }
+    if (cosmetic.badge case final badge?) {
+      _sevenTvBadgeDefinitions[cosmetic.id] = badge;
+    }
+  }
+
+  @action
+  Future<void> applySevenTvEntitlement(SevenTvEntitlement entitlement) async {
+    final userId = entitlement.twitchUserId;
+    switch (entitlement.kind) {
+      case SevenTvEntitlementKind.badge:
+        if (!showSevenTvBadges) return;
+        final badge = _sevenTvBadgeDefinitions[entitlement.refId];
+        if (entitlement.granted && badge != null) {
+          _setBadge(userId, badge);
+          _trimPerUserMaps();
+        } else if (!entitlement.granted) {
+          _userTo7TVBadges.remove(userId);
+        }
+      case SevenTvEntitlementKind.paint:
+        if (!showSevenTvPaints) return;
+        final paint = _sevenTvPaintDefinitions[entitlement.refId];
+        if (entitlement.granted && paint != null && paint.isDrawable) {
+          _setPaint(userId, paint);
+          _trimPerUserMaps();
+        } else if (!entitlement.granted) {
+          userTo7TVPaint.remove(userId);
+        }
+      case SevenTvEntitlementKind.emoteSet:
+        if (!showSevenTvPersonalEmotes) return;
+        if (!entitlement.granted) {
+          _sevenTvPersonalSetOwners[entitlement.refId]?.remove(userId);
+          _sevenTvPersonalEmotes.remove(userId);
+          _refreshPersonalEmotes(userId);
+          return;
+        }
+        _ownPersonalSet(userId, entitlement.refId);
+        final emotes = await globalAssetsStore.sevenTvCosmetics.emoteSet(
+          entitlement.refId,
+        );
+        runInAction(() {
+          if (!showSevenTvPersonalEmotes) return;
+          _sevenTvPersonalEmotes[userId] = {
+            for (final emote in emotes) emote.name: emote,
+          };
+          _refreshPersonalEmotes(userId);
+        });
+    }
+  }
+
+  @action
+  void applyPersonalEmoteSetChange(SevenTvEmoteSetChange change) {
+    final owners = _sevenTvPersonalSetOwners[change.setId];
+    if (owners == null || !showSevenTvPersonalEmotes) return;
+    globalAssetsStore.sevenTvCosmetics.forgetEmoteSet(change.setId);
+    for (final owner in owners) {
+      final emotes = {...?_sevenTvPersonalEmotes[owner]};
+      for (final name in change.removed) {
+        emotes.remove(name);
+      }
+      for (final rename in change.renamed) {
+        emotes.remove(rename.oldName);
+        final emote = Emote.from7TV(rename.emote, EmoteType.sevenTVPersonal);
+        if (emote.url.isNotEmpty) emotes[emote.name] = emote;
+      }
+      for (final added in change.added) {
+        final emote = Emote.from7TV(added, EmoteType.sevenTVPersonal);
+        if (emote.url.isNotEmpty) emotes[emote.name] = emote;
+      }
+      _sevenTvPersonalEmotes[owner] = emotes;
+      _refreshPersonalEmotes(owner);
+    }
+  }
+
+  @action
+  void applyBttvProUser(BttvProUser user) {
+    if (!showBttvPersonalEmotes) return;
+    if (!user.pro || user.emotes.isEmpty) {
+      _bttvPersonalEmotes.remove(user.providerId);
+    } else {
+      _bttvPersonalEmotes.remove(user.providerId);
+      _bttvPersonalEmotes[user.providerId] = {
+        for (final emote in user.emotes)
+          emote.code: Emote.fromBTTV(emote, EmoteType.bttvPersonal),
+      };
+    }
+    _refreshPersonalEmotes(user.providerId);
+  }
+
+  void _refreshPersonalEmotes([String? onlyUserId]) {
+    final userIds = onlyUserId != null
+        ? {onlyUserId}
+        : {
+            ...userToPersonalEmotes.keys,
+            ..._sevenTvPersonalEmotes.keys,
+            ..._bttvPersonalEmotes.keys,
+          };
+    for (final userId in userIds) {
+      final merged = {
+        if (showBttvPersonalEmotes) ...?_bttvPersonalEmotes[userId],
+        if (showSevenTvPersonalEmotes) ...?_sevenTvPersonalEmotes[userId],
+      };
+      final current = userToPersonalEmotes[userId];
+      if (merged.isEmpty) {
+        if (current != null) userToPersonalEmotes.remove(userId);
+      } else if (!mapEquals(current, merged)) {
+        userToPersonalEmotes.remove(userId);
+        userToPersonalEmotes[userId] = merged;
+      }
+    }
+    _trimPerUserMaps();
+  }
+
+  static const perUserCapacity = 4000;
+
+  void _trimPerUserMaps() {
+    for (final map in <Map<String, Object>>[
+      _sevenTvPersonalEmotes,
+      _bttvPersonalEmotes,
+      userToPersonalEmotes,
+      _userTo7TVBadges,
+      userTo7TVPaint,
+    ]) {
+      while (map.length > perUserCapacity) {
+        map.remove(map.keys.first);
+      }
+    }
+    while (_lookedUpChatters.length > perUserCapacity) {
+      _lookedUpChatters.remove(_lookedUpChatters.first);
+    }
+  }
+
+  Future<bool> switchSevenTvSet(String setId) async {
+    final List<Emote> emotes;
+    try {
+      emotes = await sevenTVApi.getEmoteSet(
+        id: setId,
+        type: EmoteType.sevenTVChannel,
+      );
+    } catch (error) {
+      debugPrint('7TV emote set unavailable: $error');
+      return false;
+    }
+    runInAction(() {
+      replaceSevenTvChannelEmotes(emotes);
+      sevenTvEmoteSetId = setId;
+    });
+    return true;
+  }
+
+  @action
+  void replaceSevenTvChannelEmotes(List<Emote> emotes) {
+    _channelEmoteToObject.removeWhere(
+      (_, emote) => emote.type == EmoteType.sevenTVChannel,
+    );
+    for (final emote in emotes) {
+      _channelEmoteToObject.putIfAbsent(emote.name, () => emote);
+    }
+  }
+
+  @action
+  Emote? renameChannelEmote({
+    required bool Function(Emote emote) where,
+    required Emote Function(Emote emote) to,
+  }) {
+    final entry = _channelEmoteToObject.entries.firstWhereOrNull(
+      (entry) => where(entry.value),
+    );
+    if (entry == null) return null;
+    _channelEmoteToObject.remove(entry.key);
+    final renamed = to(entry.value);
+    _channelEmoteToObject[renamed.name] = renamed;
+    return entry.value;
+  }
+
+  @action
+  Emote? removeChannelEmoteWhere(bool Function(Emote emote) where) {
+    final entry = _channelEmoteToObject.entries.firstWhereOrNull(
+      (entry) => where(entry.value),
+    );
+    if (entry == null) return null;
+    _channelEmoteToObject.remove(entry.key);
+    return entry.value;
   }
 
   void dispose() => _disposeReaction();

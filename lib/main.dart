@@ -12,7 +12,9 @@ import 'package:mobx/mobx.dart';
 import 'package:onset/apis/bttv_api.dart';
 import 'package:onset/apis/dio_client.dart';
 import 'package:onset/apis/ffz_api.dart';
+import 'package:onset/apis/giphy_service.dart';
 import 'package:onset/apis/seventv_api.dart';
+import 'package:onset/apis/twitch_account_gql_service.dart';
 import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/apis/twitch_auth_interceptor.dart';
 import 'package:onset/apis/twitch_channel_profile_service.dart';
@@ -20,25 +22,39 @@ import 'package:onset/apis/twitch_chat_history_service.dart';
 import 'package:onset/apis/twitch_chat_rules_service.dart';
 import 'package:onset/apis/twitch_clip_service.dart';
 import 'package:onset/apis/twitch_community_highlights_service.dart';
+import 'package:onset/apis/twitch_community_service.dart';
 import 'package:onset/apis/twitch_directory_service.dart';
 import 'package:onset/apis/twitch_followed_categories_service.dart';
 import 'package:onset/apis/twitch_hype_train_service.dart';
+import 'package:onset/apis/twitch_points_service.dart';
+import 'package:onset/apis/twitch_report_service.dart';
+import 'package:onset/apis/twitch_social_service.dart';
+import 'package:onset/apis/twitch_tv_auth_service.dart';
+import 'package:onset/apis/twitch_tv_session_interceptor.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/apis/twitch_vod_service.dart';
 import 'package:onset/apis/twitch_watch_streak_service.dart';
 import 'package:onset/apis/unauthorized_interceptor.dart';
+import 'package:onset/l10n/enum_labels.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/clip.dart';
 import 'package:onset/models/vod.dart';
 import 'package:onset/screens/activity/stores/activity_store.dart';
 import 'package:onset/screens/channel/channel.dart';
+import 'package:onset/screens/channel/stream_end.dart';
 import 'package:onset/screens/channel_profile/channel_profile_screen.dart';
 import 'package:onset/screens/clips/clip_screen.dart';
 import 'package:onset/screens/home/home.dart';
 import 'package:onset/screens/home/shell/onset_shell.dart';
+import 'package:onset/screens/home/stores/home_store.dart';
 import 'package:onset/screens/home/top/categories/category_streams.dart';
 import 'package:onset/screens/onboarding/onboarding_flow.dart';
+import 'package:onset/screens/settings/account/twitch_tv_login_offer.dart';
+import 'package:onset/screens/settings/settings.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
+import 'package:onset/screens/settings/stores/twitch_tv_session_store.dart';
+import 'package:onset/screens/settings/widgets/settings_page.dart';
 import 'package:onset/screens/vod/channel_videos.dart';
 import 'package:onset/screens/vod/vod_screen.dart';
 import 'package:onset/services/background_audio.dart';
@@ -49,6 +65,7 @@ import 'package:onset/services/go_live/go_live_poller.dart';
 import 'package:onset/services/go_live/go_live_worker.dart';
 import 'package:onset/services/launch_info.dart';
 import 'package:onset/services/locale_bridge.dart';
+import 'package:onset/services/notification_settings_link.dart';
 import 'package:onset/services/notifications/activity_log.dart';
 import 'package:onset/services/notifications/mention_alerts.dart';
 import 'package:onset/services/notifications/schedule_reminders.dart';
@@ -56,6 +73,7 @@ import 'package:onset/services/onset_updater.dart';
 import 'package:onset/services/realtime/twitch_eventsub_client.dart';
 import 'package:onset/services/realtime/twitch_realtime_client.dart';
 import 'package:onset/services/settings_persistence.dart';
+import 'package:onset/services/shared_timer_service.dart';
 import 'package:onset/services/telemetry.dart';
 import 'package:onset/services/telemetry_consent.dart';
 import 'package:onset/stores/global_assets_store.dart';
@@ -66,6 +84,8 @@ import 'package:onset/utils/common_utils.dart';
 import 'package:onset/utils/link_router.dart';
 import 'package:onset/utils/twitch_links.dart';
 import 'package:onset/widgets/alert_message.dart';
+import 'package:onset/widgets/external_link_dialog.dart';
+import 'package:onset/widgets/follow/follow_actions.dart';
 import 'package:onset/widgets/global_mini_player.dart';
 import 'package:onset/widgets/launch/launch_intro.dart';
 import 'package:onset/widgets/launch/onset_mark.dart';
@@ -92,14 +112,19 @@ void main() async {
   // Initialize the native media_kit player (low-latency video engine).
   MediaKit.ensureInitialized();
 
-  CustomCacheManager.removeOrphanedCacheFiles();
+  CustomCacheManager.scheduleOrphanSweep();
 
   // Firebase only when the build carries its config (see Telemetry); it
   // then reports uncaught framework and platform errors as fatal, once the
   // setting below lets it collect (nothing is handed to it before).
-  await Telemetry.initialize();
-
-  final prefs = await SharedPreferences.getInstance();
+  final (_, prefs, _) = await (
+    Telemetry.initialize(),
+    SharedPreferences.getInstance(),
+    initUtils(),
+  ).wait;
+  if (isLowRamDevice()) {
+    PaintingBinding.instance.imageCache.maximumSizeBytes = 50 << 20;
+  }
 
   final firstRun = prefs.getBool('first_run') ?? true;
 
@@ -118,8 +143,6 @@ void main() async {
       }),
     );
   }
-
-  await initUtils();
 
   // With the shared preferences instance, obtain the existing user settings if it exists.
   // If default settings don't exist, use an empty JSON string to use the default values.
@@ -195,6 +218,14 @@ void main() async {
   );
   // Watch streaks: the web token is added per request, to GQL only.
   final twitchWatchStreakService = TwitchWatchStreakService(anonymousGqlDio);
+  final twitchViewerActionsService = TwitchViewerActionsService(
+    anonymousGqlDio,
+  );
+  final twitchCommunityService = TwitchCommunityService(anonymousGqlDio);
+  final giphyService = GiphyService(anonymousGqlDio);
+  final twitchSocialService = TwitchSocialService(anonymousGqlDio);
+  final twitchAccountGqlService = TwitchAccountGqlService(anonymousGqlDio);
+  final twitchReportService = TwitchReportService(anonymousGqlDio);
 
   // One anonymous realtime connection (Hermes) for public Twitch topics such
   // as the hype train. It connects only when something subscribes and
@@ -203,6 +234,10 @@ void main() async {
   AppLifecycleListener(
     onPause: realtimeClient.onAppPaused,
     onResume: realtimeClient.onAppResumed,
+  );
+  AppLifecycleListener(
+    onPause: SharedTimerService.instance.pause,
+    onResume: SharedTimerService.instance.resume,
   );
 
   // Create global assets store (shared cache for global emotes/badges)
@@ -222,6 +257,20 @@ void main() async {
   // Add the unauthorized interceptor to catch 401 errors
   dioClient.interceptors.add(UnauthorizedInterceptor(authStore));
 
+  final twitchTvSession = TwitchTvSessionStore(
+    auth: TwitchTvAuthService(anonymousGqlDio),
+    viewerId: () => authStore.isLoggedIn ? authStore.user.details?.id : null,
+  );
+  final twitchTvInterceptor = TwitchTvSessionInterceptor(
+    credentials: () => twitchTvSession.credentials,
+    onRejected: twitchTvSession.markRejected,
+  );
+  anonymousGqlDio.interceptors.add(twitchTvInterceptor);
+  final twitchPointsService = TwitchPointsService.withDefaults(
+    interceptors: [twitchTvInterceptor],
+  );
+  authStore.addSessionEndListener(twitchTvSession.endAccountSession);
+
   // VODs restricted to subscribers play for subscribers, like live 2K, and
   // watch positions are kept on the viewer's Twitch account.
   twitchVodService
@@ -231,6 +280,16 @@ void main() async {
         authStore.isLoggedIn ? authStore.user.details?.id : null);
 
   await authStore.init();
+  final twitchTvLoginOffer = TwitchTvLoginOffer(
+    store: twitchTvSession,
+    context: () => navigatorKey.currentContext,
+    logins: () => authStore.interactiveLogins,
+  );
+  reaction<String?>(
+    (_) => authStore.isLoggedIn ? authStore.user.details?.id : null,
+    (id) => unawaited(twitchTvLoginOffer.accountChanged(id)),
+    fireImmediately: true,
+  );
 
   // The logged-in user's events (whispers) over one EventSub websocket,
   // subscribed through Helix. Connects only while something listens and
@@ -324,6 +383,21 @@ void main() async {
         authStore.isLoggedIn ? authStore.user.details?.id : null,
     // Logging in again (new scopes) listens anew.
     credentials: () => authStore.token,
+    mutedUserIds: settingsStore.mutedWhisperUserIds.toSet(),
+    archivedUserIds: settingsStore.archivedWhisperUserIds.toSet(),
+    historyThreads: (me) => twitchSocialService.whisperThreads(
+      me: me,
+      authToken: authStore.twitchWebToken ?? '',
+    ),
+    historyMessages: (threadId) => twitchSocialService.whisperMessages(
+      threadId: threadId,
+      authToken: authStore.twitchWebToken ?? '',
+    ),
+    onPreferencesChanged: (muted, archived) => runInAction(() {
+      settingsStore
+        ..mutedWhisperUserIds = muted.toList()
+        ..archivedWhisperUserIds = archived.toList();
+    }),
   );
 
   // Whether, never who: crash reports carry no user id.
@@ -334,6 +408,8 @@ void main() async {
     MultiProvider(
       providers: [
         Provider<AuthStore>.value(value: authStore),
+        Provider<TwitchTvSessionStore>.value(value: twitchTvSession),
+        Provider<TwitchPointsService>.value(value: twitchPointsService),
         Provider<SettingsStore>.value(value: settingsStore),
         Provider<TwitchApi>.value(value: twitchApiService),
         Provider<BTTVApi>.value(value: bttvApiService),
@@ -359,6 +435,26 @@ void main() async {
         Provider<TwitchWatchStreakService>.value(
           value: twitchWatchStreakService,
         ),
+        Provider<TwitchViewerActionsService>.value(
+          value: twitchViewerActionsService,
+        ),
+        Provider<TwitchSocialService>.value(value: twitchSocialService),
+        Provider<FollowActions>.value(
+          value: FollowActions(
+            service: twitchViewerActionsService,
+            api: twitchApiService,
+            categories: twitchFollowedCategoriesService,
+            webToken: () => authStore.twitchWebToken,
+            tvToken: () => twitchTvSession.accessToken,
+            viewerId: () =>
+                authStore.isLoggedIn ? authStore.user.details?.id : null,
+            connectWebSession: authStore.ensureTwitchWebToken,
+          ),
+        ),
+        Provider<TwitchCommunityService>.value(value: twitchCommunityService),
+        Provider<GiphyService>.value(value: giphyService),
+        Provider<TwitchAccountGqlService>.value(value: twitchAccountGqlService),
+        Provider<TwitchReportService>.value(value: twitchReportService),
         Provider<TwitchRealtimeClient>.value(value: realtimeClient),
         Provider<GlobalAssetsStore>.value(value: globalAssetsStore),
         Provider<TwitchEventSubClient>.value(value: eventSubClient),
@@ -408,16 +504,50 @@ class _MyAppState extends State<MyApp> {
         .monitor();
 
     LinkRouter.inAppHandler = _openTwitchLinkInApp;
+    LinkRouter.externalLinkGate = (url) {
+      final settings = context.read<SettingsStore>();
+      return confirmExternalLink(
+        navigatorKey.currentContext,
+        url,
+        ask: settings.confirmExternalLinks,
+        stopAsking: () => settings.confirmExternalLinks = false,
+      );
+    };
     _initDeepLinks();
     _initGoLive();
+    unawaited(NotificationSettingsLink().listen(_openNotificationSettings));
+  }
+
+  void _openNotificationSettings() {
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        final navigator = navigatorKey.currentState;
+        if (!mounted || navigator == null) return;
+        const page = SettingsPageId.notifications;
+        unawaited(
+          navigator.push(
+            MaterialPageRoute(
+              settings: RouteSettings(name: settingsRouteName(page)),
+              builder: (context) => SettingsScaffold(
+                title: page.title(context.l10n),
+                body: buildSettingsPage(
+                  page,
+                  settingsStore: context.read<SettingsStore>(),
+                  authStore: context.read<AuthStore>(),
+                ),
+              ),
+            ),
+          ),
+        );
+      })
+      ..scheduleFrame();
   }
 
   /// A tapped go-live notice opens its channel, whether the app was running
   /// or started from it.
   Future<void> _initGoLive() async {
     // The channel deep link path: looks the channel up and opens it here.
-    void openChannel(String login) =>
-        handleDeepLink(Uri.https('www.twitch.tv', '/$login'));
+    void openChannel(String login) => unawaited(_openGoLiveNotice(login));
     try {
       await GoLiveNotifications.init(
         onOpen: openChannel,
@@ -440,6 +570,27 @@ class _MyAppState extends State<MyApp> {
       debugPrint('Go-live notices unavailable: $e');
       Telemetry.recordError(e, stack, reason: 'go-live init');
     }
+  }
+
+  Future<void> _openGoLiveNotice(String login) async {
+    final lookup = StreamEndLookup(
+      api: context.read<TwitchApi>(),
+      vods: context.read<TwitchVodService>(),
+    );
+    final latest = lookup.latestBroadcastIfOffline(login);
+    await handleDeepLink(Uri.https('www.twitch.tv', '/$login'));
+    final vod = await latest;
+    if (!mounted || vod == null) return;
+    final channel = VideoChat.routeOf(login);
+    final navigator = navigatorKey.currentState;
+    if (navigator == null || channel == null || !channel.isCurrent) return;
+    navigator.replace(
+      oldRoute: channel,
+      newRoute: MaterialPageRoute<void>(
+        settings: const RouteSettings(name: VodScreen.routeName),
+        builder: (context) => VodScreen(vodId: vod.id, vod: vod),
+      ),
+    );
   }
 
   /// A tapped mention notice: its chat back on screen. The channel is
@@ -496,7 +647,10 @@ class _MyAppState extends State<MyApp> {
 
   /// Opens a category link: its page when Twitch's search finds it, else
   /// the twitch.tv page in the app.
-  Future<void> _openCategoryLink(CategoryLink link) async {
+  Future<void> _openCategoryLink(
+    CategoryLink link, {
+    CategorySection section = CategorySection.live,
+  }) async {
     String? id;
     try {
       id = await CategoryStreams.idOf(context.read<TwitchApi>(), link);
@@ -510,7 +664,10 @@ class _MyAppState extends State<MyApp> {
         (_) => navigatorKey.currentState?.push(
           MaterialPageRoute(
             settings: const RouteSettings(name: CategoryStreams.routeName),
-            builder: (context) => CategoryStreams(categoryId: categoryId),
+            builder: (context) => CategoryStreams(
+              categoryId: categoryId,
+              initialSection: section,
+            ),
           ),
         ),
       );
@@ -525,14 +682,49 @@ class _MyAppState extends State<MyApp> {
     );
   }
 
+  Future<bool> _openAppDestination(TwitchLink link) async {
+    switch (link) {
+      case BrowseLink():
+        return _openShellPlace(ShellPlace.browse);
+      case FollowingLink():
+        return _openShellPlace(ShellPlace.following);
+      case ActivityLink():
+        return _openShellPlace(ShellPlace.activity);
+      case SearchLink(:final term):
+        return Home.openSearch(term);
+      case CategoryVideosLink(:final category):
+        await _openCategoryLink(category, section: CategorySection.videos);
+        return true;
+      case CollectionLink(:final collectionId):
+        final vodId = await context
+            .read<TwitchVodService>()
+            .firstVideoOfCollection(collectionId);
+        if (vodId == null) return false;
+        return _openTwitchLinkInApp(VodLink(vodId, collectionId: collectionId));
+      default:
+        return false;
+    }
+  }
+
+  bool _openShellPlace(ShellPlace place) {
+    if (VideoChat.leaveForShell()) {
+      navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    }
+    return Home.openPlace(place);
+  }
+
   /// Opens video and clip links in-app (from chat or deep links).
   Future<bool> _openTwitchLinkInApp(TwitchLink link) async {
     final Route<void> route;
     switch (link) {
-      case VodLink(:final vodId, :final startAt):
+      case VodLink(:final vodId, :final startAt, :final collectionId):
         route = MaterialPageRoute(
           settings: const RouteSettings(name: VodScreen.routeName),
-          builder: (context) => VodScreen(vodId: vodId, startAt: startAt),
+          builder: (context) => VodScreen(
+            vodId: vodId,
+            startAt: startAt,
+            collectionId: collectionId,
+          ),
         );
       case ChannelVideosLink(:final login, :final type):
         final displayName = await _displayNameOf(login);
@@ -571,7 +763,16 @@ class _MyAppState extends State<MyApp> {
             },
           ),
         );
-      case ChannelLink() || CategoryLink() || OtherLink():
+      case ChannelLink() ||
+          CategoryLink() ||
+          CategoryVideosLink() ||
+          ChannelChatLink() ||
+          CollectionLink() ||
+          SearchLink() ||
+          BrowseLink() ||
+          FollowingLink() ||
+          ActivityLink() ||
+          OtherLink():
         return false;
     }
     if (navigatorKey.currentState == null) return false;
@@ -687,6 +888,8 @@ class _MyAppState extends State<MyApp> {
       await _openCategoryLink(link);
       return;
     }
+    if (await _openAppDestination(link)) return;
+    if (!mounted) return;
 
     // In the language of the screen the snackbar shows over.
     final l = (navigatorKey.currentContext ?? context).l10n;
@@ -699,17 +902,20 @@ class _MyAppState extends State<MyApp> {
         // Fallback, allow user to open URL outside app
         onTrailingIconPressed: () async {
           await launchUrl(
-            uri,
+            TwitchLink.webUri(uri) ?? uri,
             mode: LaunchMode.inAppWebView, // Force browser
           );
         },
       ),
     );
 
-    // Handle channel links
-    if (uri.pathSegments.isNotEmpty) {
-      final channelName = uri.pathSegments.first;
-
+    final channelName = switch (link) {
+      ChannelLink(:final login) || ChannelChatLink(:final login) => login,
+      _ when TwitchLink.webUri(uri) == uri && uri.pathSegments.isNotEmpty =>
+        uri.pathSegments.first,
+      _ => null,
+    };
+    if (channelName != null) {
       try {
         final twitchApi = context.read<TwitchApi>();
 
@@ -721,6 +927,8 @@ class _MyAppState extends State<MyApp> {
             userId: user.id,
             userName: user.displayName,
             userLogin: user.login,
+            startChatOnly: link is ChannelChatLink,
+            offerFollow: link is ChannelLink && link.followRequested,
           ),
         );
 

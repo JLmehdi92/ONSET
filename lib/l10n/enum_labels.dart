@@ -107,6 +107,8 @@ extension ClipSortLabel on ClipSort {
   String label(AppLocalizations l) => switch (this) {
     ClipSort.top => l.clipSortTop,
     ClipSort.trending => l.clipSortTrending,
+    ClipSort.newest => l.clipSortNewest,
+    ClipSort.oldest => l.clipSortOldest,
   };
 }
 
@@ -125,6 +127,7 @@ extension FollowedSortLabel on FollowedSort {
     FollowedSort.recent => l.followedSortRecent,
     FollowedSort.name => l.followedSortName,
     FollowedSort.category => l.followedSortCategory,
+    FollowedSort.recommended => l.followedSortRecommended,
   };
 }
 
@@ -142,6 +145,23 @@ extension LandscapeCutoutTypeLabel on LandscapeCutoutType {
     LandscapeCutoutType.left => l.notchSideLeft,
     LandscapeCutoutType.right => l.notchSideRight,
     LandscapeCutoutType.both => l.notchSideBoth,
+  };
+}
+
+extension LandscapeChatModeLabel on LandscapeChatMode {
+  String label(AppLocalizations l) => switch (this) {
+    LandscapeChatMode.overlay => l.settingsChatSwitchingOverlay,
+    LandscapeChatMode.column => l.settingsChatSwitchingColumn,
+    LandscapeChatMode.hidden => l.settingsChatSwitchingHidden,
+  };
+}
+
+extension PortraitChatHeightLabel on PortraitChatHeight {
+  String label(AppLocalizations l) => switch (this) {
+    PortraitChatHeight.low => l.portraitChatHeightLow,
+    PortraitChatHeight.medium => l.portraitChatHeightMedium,
+    PortraitChatHeight.high => l.portraitChatHeightHigh,
+    PortraitChatHeight.custom => l.portraitChatHeightCustom,
   };
 }
 
@@ -202,6 +222,8 @@ extension SettingsPageIdLabel on SettingsPageId {
     SettingsPageId.account => l.settingsPageAccount,
     SettingsPageId.blocked => l.settingsPageBlocked,
     SettingsPageId.chatFilters => l.settingsPageChatFilters,
+    SettingsPageId.notInterested => l.settingsPageNotInterested,
+    SettingsPageId.editProfile => l.editProfileTitle,
   };
 
   /// The line under its title on a tablet; none for a page inside a
@@ -215,6 +237,8 @@ extension SettingsPageIdLabel on SettingsPageId {
     SettingsPageId.account => l.settingsPageAccountDescription,
     SettingsPageId.blocked => l.settingsPageBlockedDescription,
     SettingsPageId.chatFilters => null,
+    SettingsPageId.notInterested => null,
+    SettingsPageId.editProfile => null,
   };
 }
 
@@ -229,14 +253,34 @@ extension TokenNoticeLabel on TokenNotice {
 extension TwitchAccountPageLabel on TwitchAccountPage {
   /// Its name, as Twitch calls the page.
   String title(AppLocalizations l) => switch (this) {
+    TwitchAccountPage.profile => l.settingsTwitchProfile,
     TwitchAccountPage.security => l.settingsTwitchSecurity,
+    TwitchAccountPage.notifications => l.settingsTwitchNotifications,
     TwitchAccountPage.connections => l.settingsTwitchConnections,
+    TwitchAccountPage.familyCenter => l.settingsTwitchFamilyCenter,
+    TwitchAccountPage.subscriptions => l.settingsTwitchSubscriptions,
+    TwitchAccountPage.drops => l.settingsTwitchDrops,
+    TwitchAccountPage.turbo => l.settingsTwitchTurbo,
+    TwitchAccountPage.prime => l.settingsTwitchPrime,
+    TwitchAccountPage.recap => l.settingsTwitchRecap,
+    TwitchAccountPage.signup => l.settingsTwitchSignup,
+    TwitchAccountPage.deleteAccount => l.settingsTwitchDeleteAccount,
   };
 
   /// The line under its name: what it holds, and that it is on twitch.tv.
   String detail(AppLocalizations l) => switch (this) {
+    TwitchAccountPage.profile => l.settingsTwitchProfileDetail,
     TwitchAccountPage.security => l.settingsTwitchSecurityDetail,
+    TwitchAccountPage.notifications => l.settingsTwitchNotificationsDetail,
     TwitchAccountPage.connections => l.settingsTwitchConnectionsDetail,
+    TwitchAccountPage.familyCenter => l.settingsTwitchFamilyCenterDetail,
+    TwitchAccountPage.subscriptions => l.settingsTwitchSubscriptionsDetail,
+    TwitchAccountPage.drops => l.settingsTwitchDropsDetail,
+    TwitchAccountPage.turbo => l.settingsTwitchTurboDetail,
+    TwitchAccountPage.prime => l.settingsTwitchPrimeDetail,
+    TwitchAccountPage.recap => l.settingsTwitchRecapDetail,
+    TwitchAccountPage.signup => l.settingsTwitchSignupDetail,
+    TwitchAccountPage.deleteAccount => l.settingsTwitchDeleteAccountDetail,
   };
 }
 
@@ -288,7 +332,9 @@ extension EmoteTypeLabel on EmoteType {
     EmoteType.bttvChannel ||
     EmoteType.bttvShared ||
     EmoteType.sevenTVGlobal ||
-    EmoteType.sevenTVChannel => l.emoteTypeName(type: name),
+    EmoteType.sevenTVChannel ||
+    EmoteType.sevenTVPersonal ||
+    EmoteType.bttvPersonal => l.emoteTypeName(type: name),
   };
 }
 
@@ -299,5 +345,12 @@ extension BadgeTypeLabel on BadgeType {
     BadgeType.bttv ||
     BadgeType.ffz ||
     BadgeType.sevenTV => l.badgeTypeName(type: name),
+  };
+}
+
+extension ClipDiscoveryLabel on ClipDiscovery {
+  String label(AppLocalizations l) => switch (this) {
+    ClipDiscovery.all => l.clipDiscoveryAll,
+    ClipDiscovery.featured => l.clipDiscoveryFeatured,
   };
 }

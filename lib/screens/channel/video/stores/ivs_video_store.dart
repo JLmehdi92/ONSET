@@ -13,7 +13,9 @@ import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/channel.dart';
 import 'package:onset/models/ivs_stats.dart';
 import 'package:onset/models/playback_access_token.dart';
+import 'package:onset/models/quality_ladder.dart';
 import 'package:onset/models/stream.dart';
+import 'package:onset/models/stream_push.dart';
 import 'package:onset/screens/channel/video/buffer_fallback.dart';
 import 'package:onset/screens/channel/video/ivs_player_config.dart';
 import 'package:onset/screens/channel/video/ivs_recovery.dart';
@@ -28,6 +30,8 @@ import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/services/audio_focus.dart';
 import 'package:onset/services/background_audio.dart';
+import 'package:onset/services/network_metering.dart';
+import 'package:onset/services/playback_preloader.dart';
 import 'package:onset/services/playback_token_cache.dart';
 import 'package:onset/services/realtime/twitch_eventsub_client.dart';
 import 'package:onset/services/telemetry.dart';
@@ -45,7 +49,9 @@ enum IvsPlaybackStatus { loading, playing, reconnecting, offline, failed }
 /// Drives the native Amazon IVS player (the video technology Twitch is built
 /// on) over a MethodChannel, exposing the shared [PlayerController]
 /// surface so the existing overlay/channel can use it unchanged.
-abstract class IvsVideoStoreBase with Store implements PlayerController {
+abstract class IvsVideoStoreBase
+    with Store
+    implements PlayerController, StreamInfoStatus, StreamPushTarget {
   final String userLogin;
   final String userId;
   final TwitchApi twitchApi;
@@ -55,7 +61,6 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
   final SettingsStore settingsStore;
 
   final TwitchStreamService _streamService;
-  final bool _ownsStreamService;
 
   /// Android picture-in-picture controller.
   final pip = SimplePip();
@@ -150,7 +155,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
   late final Future<void> ready;
 
   Timer? _overlayTimer;
-  int? _lastLatencySecond;
+  double? _lastChatDelay;
 
   @readonly
   List<String> _availableStreamQualities = [];
@@ -160,6 +165,9 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
 
   @readonly
   var _paused = false;
+  Future<void>? _streamInfoRequest;
+  var _streamInfoErrorReported = false;
+  DateTime? _lastTapRefresh;
 
   @readonly
   var _overlayVisible = true;
@@ -169,6 +177,10 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
 
   @readonly
   Channel? _offlineChannelInfo;
+
+  @observable
+  @override
+  var infoUnavailable = false;
 
   @readonly
   String? _latency;
@@ -252,6 +264,8 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
   /// How often [_rateWatchdog] looks.
   final Duration autoLatencyWatchdog;
 
+  final Duration backgroundPauseDelay;
+
   /// Last time the viewer or the app did something that rebuffers by
   /// itself (pause, resume, picture-in-picture, the mini player, the content
   /// warning, coming back to the app): stalls around it are not the
@@ -328,11 +342,13 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     @visibleForTesting this.liveStartDelay = const Duration(seconds: 3),
     @visibleForTesting this.offlinePollInterval = const Duration(seconds: 60),
     @visibleForTesting this.autoLatencyWatchdog = const Duration(seconds: 1),
+    @visibleForTesting this.backgroundPauseDelay = const Duration(seconds: 1),
     BackgroundAudio? backgroundAudio,
     AudioFocus? audioFocus,
     @visibleForTesting DateTime Function()? now,
     @visibleForTesting BufferFallback? bufferFallback,
-  }) : _ownsStreamService = streamService == null,
+    @visibleForTesting Future<bool?> Function()? isMetered,
+  }) : _isMetered = isMetered ?? NetworkMetering.shared.isMetered,
        _now = now ?? clock.now,
        _liveEdge = LiveEdgeGuard(now: now),
        _backgroundAudio = backgroundAudio ?? BackgroundAudio.shared,
@@ -349,12 +365,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
            streamService ??
            TwitchStreamService(
              tokenCache: PlaybackTokenCache.shared,
-             Dio(
-               BaseOptions(
-                 connectTimeout: const Duration(seconds: 5),
-                 receiveTimeout: const Duration(seconds: 8),
-               ),
-             ),
+             PlaybackPreloader.http,
            ) {
     // Let a refused web token renew itself rather than costing the viewer the
     // 2K rendition for the rest of the session.
@@ -591,12 +602,34 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     // picture-in-picture on its own).
     if (_contentGate.value.allowsLeaving &&
         settingsStore.showVideo &&
+        settingsStore.autoPictureInPicture &&
         await SimplePip.isAutoPipAvailable) {
+      _autoPipArmed = true;
       pip.setAutoPipMode();
     } else {
+      _autoPipArmed = false;
       pip.setAutoPipMode(autoEnter: false);
     }
   }
+
+  var _autoPipArmed = false;
+
+  void prepareFloatingPlayer() {
+    _autoPipArmed = false;
+    pip.setAutoPipMode(autoEnter: false);
+    if (!_paused) handlePausePlay();
+  }
+
+  void floatingPlayerClosed({required bool returned}) {
+    if (_disposed) return;
+    unawaited(_applyAutoPip());
+    if (returned && _paused) handlePausePlay();
+  }
+
+  @visibleForTesting
+  void debugMarkAutoPipArmed() => _autoPipArmed = true;
+
+  var _backgroundTrip = 0;
 
   /// Takes the sound; refused (a call going on), an automatic start waits
   /// for it to be given, but a play the viewer chose goes on.
@@ -749,6 +782,12 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     }
   }
 
+  DateTime? get freePreviewEndsAt =>
+      _streamService.freePreviewEndFor(userLogin);
+
+  Future<SubscriberTier?> freePreviewTier() =>
+      _streamService.streamRestrictionTier(userLogin);
+
   /// The token sent with the playback access token request.
   ///
   /// Some streams only expose the enhanced-broadcast renditions (1440p HEVC /
@@ -823,7 +862,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     }
     if (epoch != _recoveryEpoch) return;
     _hasPlayed = false;
-    _lastLatencySecond = null;
+    _lastChatDelay = null;
     // Every load starts at the live edge, at 1.0x.
     _liveEdge.onLoad();
     if (playerConfig.autoLatency) {
@@ -873,6 +912,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
         unawaited(_restoreQuality(list));
         _resendSound();
         captions.onLoad();
+        unawaited(updateStreamQualities());
         break;
       case 'caption' || 'textTracks':
         captions.handleEvent(e);
@@ -942,7 +982,11 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
             !_recovering &&
             !_jumping &&
             _status == IvsPlaybackStatus.playing;
-        if (_liveEdge.onSample(ms, playing: judged)) {
+        if (_liveEdge.onSample(
+          ms,
+          playing: judged,
+          catchingUp: _autoLatency.status.phase == AutoLatencyPhase.catchingUp,
+        )) {
           unawaited(_jumpToLive());
         }
         if (playerConfig.autoLatency) {
@@ -960,17 +1004,11 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
         // Paused, the latency grows a second a second while the picture
         // stands still: chat keeps the delay of the last moment played.
         if (!_isPlaying) break;
-        // The chat delay keeps moving in whole seconds only, exactly as before,
-        // so the delayed chat queue is not rebuilt on every tick. With auto
-        // latency holding the stream near a half second, it also waits for
-        // the latency to be clearly nearer another second.
-        final seconds = playerConfig.autoLatency
-            ? chatDelaySecondsWithHysteresis(ms, _lastLatencySecond)
-            : chatDelaySecondsFromLatency(ms);
-        if (seconds == _lastLatencySecond) break;
-        _lastLatencySecond = seconds;
+        final delay = chatDelayWithHysteresis(ms, _lastChatDelay);
+        if (delay == _lastChatDelay) break;
+        _lastChatDelay = delay;
         if (settingsStore.autoSyncChatDelay) {
-          settingsStore.syncedChatDelay = seconds.toDouble();
+          settingsStore.syncedChatDelay = delay;
         }
         break;
       case 'rebuffering':
@@ -978,7 +1016,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
         // A stall of the stream that played (not of a load under way).
         if (playerConfig.autoLatency && _hasPlayed && !_recovering) {
           _autoLatency.onStall();
-          _applyAutoRate();
+          _publishAutoLatencyStatus();
           if (playerConfig.buffer == BufferProfile.ultra && !_viewerStall) {
             _bufferFallback.onUltraRebuffer();
           }
@@ -1050,6 +1088,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
   }
 
   void _sendWantedRate(double? nativeRate) {
+    if (!_isPlaying) return;
     final channel = _channel;
     if (channel == null) return;
     final rate = _autoLatency.rate;
@@ -1183,10 +1222,10 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     };
     final url = _url;
     if (notice == null && url != null) {
-      String? reason;
+      UsherRefusal? details;
       try {
-        reason = await _streamService
-            .usherRefusal(url)
+        details = await _streamService
+            .usherRefusalDetails(url)
             .timeout(const Duration(seconds: 4));
       } on TimeoutException catch (e) {
         // Only the explanation is lost: the player still gives up below.
@@ -1194,7 +1233,10 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
       } catch (e, stack) {
         _reportUnexpected(e, stack, 'usher reason');
       }
-      if (reason != null) {
+      final reason = details?.reason;
+      if (details?.refusal case final refusal?) {
+        notice = StreamRefusalNotice(refusal: refusal, name: shownName);
+      } else if (reason != null) {
         // Twitch's English words: shown on English screens only, so always
         // logged.
         debugPrint('IvsVideoStore usher refused the stream: $reason');
@@ -1443,6 +1485,8 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     }
   }
 
+  final Future<bool?> Function() _isMetered;
+
   /// Quality the user picked during this session; re-applied after reloads.
   String? _sessionQuality;
 
@@ -1468,13 +1512,23 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
       _applyQuality('Auto');
       return;
     }
+    final sessionPick = pickInitialQuality(
+      available: available,
+      defaultToHighest: false,
+      lastQuality: session,
+      keepAudioOnly: true,
+    );
+    if (sessionPick == null && settingsStore.dataSaver) {
+      final metered = await _isMetered().catchError((Object _) => null);
+      if (_disposed || generation != _qualityGeneration) return;
+      final capped = metered == true ? dataSaverQuality(available) : null;
+      if (capped != null) {
+        _applyQuality(capped);
+        return;
+      }
+    }
     final quality =
-        pickInitialQuality(
-          available: available,
-          defaultToHighest: false,
-          lastQuality: session,
-          keepAudioOnly: true,
-        ) ??
+        sessionPick ??
         pickInitialQuality(
           available: available,
           defaultToHighest: settingsStore.defaultToHighestQuality,
@@ -1506,9 +1560,38 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     }
   }
 
+  final _qualityLadder = Observable(QualityLadder.empty);
+  String? _qualityLadderUrl;
+  DateTime? _qualityLadderFailedAt;
+
+  static const qualityLadderRetry = Duration(seconds: 30);
+
+  QualityLadder get qualityLadder => _qualityLadder.value;
+
   @override
   Future<void> updateStreamQualities() async {
-    // Qualities arrive via the 'qualities' event; nothing to refresh on demand.
+    final failedAt = _qualityLadderFailedAt;
+    if (failedAt != null && _now().difference(failedAt) < qualityLadderRetry) {
+      return;
+    }
+    final url = _url;
+    if (url == null || url == _qualityLadderUrl) return;
+    _qualityLadderUrl = url;
+    QualityLadder? ladder;
+    try {
+      ladder = await _streamService.qualityLadder(url);
+    } catch (e) {
+      debugPrint('IvsVideoStore quality details: ${e.runtimeType}');
+    }
+    if (_disposed || url != _url) return;
+    if (ladder == null) {
+      _qualityLadderUrl = null;
+      _qualityLadderFailedAt = _now();
+      return;
+    }
+    _qualityLadderFailedAt = null;
+    final loaded = ladder;
+    runInAction(() => _qualityLadder.value = loaded);
   }
 
   @override
@@ -1518,11 +1601,12 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
     // latency may try again after giving up. It plays the old source at
     // 1.0x while the new one is fetched (blind until it plays).
     _liveEdge.reset();
+    _qualityLadderFailedAt = null;
     if (playerConfig.autoLatency && !_rateRefused) _autoLatency.reset();
     _holdAutoLatency(AutoLatencyReason.reconnecting);
     _latency = null;
     _latencyMs = null;
-    _lastLatencySecond = null;
+    _lastChatDelay = null;
     _isPlaying = false;
     _hasPlayed = false;
     _retryTimer?.cancel();
@@ -1571,7 +1655,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
       _overlayVisible = false;
     } else {
       _overlayVisible = true;
-      unawaited(updateStreamInfo(forceUpdate: true));
+      _refreshStreamInfoForTap();
       _scheduleOverlayHide();
     }
   }
@@ -1579,8 +1663,42 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
   @override
   void handleToggleOverlay() {}
 
+  var _overlayHolds = 0;
+
+  @override
+  void holdOverlayUntil(Future<void> done) {
+    _overlayHolds++;
+    _overlayTimer?.cancel();
+    done.whenComplete(() {
+      _overlayHolds--;
+      if (!_disposed && _overlayVisible) _scheduleOverlayHide();
+    }).ignore();
+  }
+
+  Future<void> handleAppBackground() async {
+    final trip = ++_backgroundTrip;
+    bool stillAway() =>
+        trip == _backgroundTrip && _wantsHeadphonesForBackground;
+    if (!stillAway()) return;
+    await Future<void>.delayed(backgroundPauseDelay);
+    if (!stillAway()) return;
+    final connected = await _audioFocus.headphonesConnected();
+    if (connected == false && stillAway()) {
+      handlePausePlay();
+    }
+  }
+
+  bool get _wantsHeadphonesForBackground =>
+      !_disposed &&
+      !_paused &&
+      !_isInPipMode &&
+      !_autoPipArmed &&
+      settingsStore.backgroundAudio &&
+      settingsStore.backgroundAudioHeadphonesOnly;
+
   @override
   void handleAppResume() {
+    _backgroundTrip++;
     // Playback may have stalled or been throttled in the background.
     _markDisturbed();
     _liveEdge.expedite();
@@ -1600,24 +1718,87 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
 
   void _scheduleOverlayHide([Duration delay = const Duration(seconds: 5)]) {
     _overlayTimer?.cancel();
+    if (_overlayHolds > 0) return;
     _overlayTimer = Timer(
       delay,
       () => runInAction(() => _overlayVisible = false),
     );
   }
 
+  final streamPushState = StreamPushState();
+
+  @override
+  void applyStreamPush(StreamPush push) {
+    switch (push) {
+      case ViewerCountPush() || BroadcastSettingsPush():
+        streamPushState.noteValuePush();
+        runInAction(() => _streamInfo = patchStream(_streamInfo, push));
+      case StreamUpPush():
+        _onLiveChange(LiveChange.online);
+      case StreamDownPush():
+        unawaited(updateStreamInfo(forceUpdate: true));
+        streamPushState.scheduleDownRetry(
+          () => unawaited(updateStreamInfo(forceUpdate: true)),
+        );
+    }
+  }
+
+  void _refreshStreamInfoForTap() {
+    final now = _now();
+    final last = _lastTapRefresh;
+    if (last != null && now.difference(last) < const Duration(seconds: 5)) {
+      return;
+    }
+    _lastTapRefresh = now;
+    unawaited(updateStreamInfo());
+  }
+
   @action
   Future<void> updateStreamInfo({bool forceUpdate = false}) async {
+    final pending = _streamInfoRequest;
+    if (pending != null && !forceUpdate) return pending;
+    final request = pending == null
+        ? _fetchStreamInfo()
+        : pending.then((_) => _fetchStreamInfo());
+    _streamInfoRequest = request;
     try {
-      _streamInfo = await twitchApi.getStream(userLogin: userLogin);
+      await request;
+    } finally {
+      if (identical(_streamInfoRequest, request)) _streamInfoRequest = null;
+    }
+  }
+
+  Future<void> _fetchStreamInfo() async {
+    try {
+      final pushesBefore = streamPushState.generation;
+      final fetched = await twitchApi.getStream(userLogin: userLogin);
+      _streamInfo = streamPushState.reconcile(
+        fetched,
+        _streamInfo,
+        pushesBefore,
+      );
+      infoUnavailable = false;
       _offlineChannelInfo = null;
-    } catch (e) {
+    } catch (e, stack) {
+      if (e is! ApiException || e.statusCode != 404) {
+        debugPrint('IvsVideoStore stream info refresh failed: $e');
+        if (e is! ApiException &&
+            e is! DioException &&
+            !_streamInfoErrorReported) {
+          _streamInfoErrorReported = true;
+          Telemetry.recordError(e, stack, reason: 'stream info refresh');
+        }
+        if (_streamInfo == null) infoUnavailable = true;
+        return;
+      }
       _streamInfo = null;
-      _paused = true;
+      if (!_isPlaying) _paused = true;
       try {
         _offlineChannelInfo = await twitchApi.getChannel(userId: userId);
+        infoUnavailable = false;
       } catch (_) {
         _offlineChannelInfo = null;
+        infoUnavailable = true;
       }
     }
   }
@@ -1627,6 +1808,7 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
   void dispose() {
     _disposed = true;
     _rateWatchdog?.cancel();
+    streamPushState.dispose();
     _recoveryEpoch++;
     _retryTimer?.cancel();
     _liveStartTimer?.cancel();
@@ -1647,7 +1829,6 @@ abstract class IvsVideoStoreBase with Store implements PlayerController {
       _textureId = null;
     }
     _channel?.setMethodCallHandler(null);
-    if (_ownsStreamService) _streamService.close();
   }
 }
 
@@ -1662,6 +1843,9 @@ String playbackRefusalNotice(
   PlaybackRefusal.geoblocked => l.liveRefusedGeoblocked,
   PlaybackRefusal.bannedFromChannel => l.liveRefusedBanned(name: name),
   PlaybackRefusal.unauthorized => l.liveRefusedUnauthorized,
+  PlaybackRefusal.proxyDetected => l.liveRefusedProxy,
+  PlaybackRefusal.wifiRequired => l.liveRefusedWifiRequired,
+  PlaybackRefusal.unsupportedDevice => l.liveRefusedUnsupportedDevice,
 };
 
 /// Why Twitch refused [name]'s stream: the [refusal] its token carried, or

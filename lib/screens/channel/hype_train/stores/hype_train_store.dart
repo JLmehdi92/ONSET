@@ -7,6 +7,7 @@ import 'package:mobx/mobx.dart';
 import 'package:onset/apis/twitch_hype_train_service.dart';
 import 'package:onset/models/hype_train.dart';
 import 'package:onset/models/hype_train_event.dart';
+import 'package:onset/models/pinata.dart';
 import 'package:onset/screens/channel/hype_train/hype_train_clock.dart';
 import 'package:onset/screens/channel/hype_train/hype_train_math.dart' as htm;
 import 'package:onset/screens/channel/hype_train/hype_train_queue.dart';
@@ -292,7 +293,18 @@ abstract class HypeTrainStoreBase with Store {
   @action
   void setCollapsed(bool value) => collapsed = value;
 
-  void handleAppResume() => unawaited(_refetch());
+  void handleAppBackground() {
+    _inBackground = true;
+    _updatePolling();
+  }
+
+  void handleAppResume() {
+    _inBackground = false;
+    _updatePolling();
+    unawaited(_refetch());
+  }
+
+  var _inBackground = false;
 
   String? _upcomingFor;
   Future<List<(int, List<HtReward>)>>? _upcoming;
@@ -307,6 +319,23 @@ abstract class HypeTrainStoreBase with Store {
       _upcoming = _service.getUpcomingRewards(channelId);
     }
     return _upcoming!;
+  }
+
+  String? _pinataFor;
+  Future<PinataState?>? _pinata;
+
+  Future<PinataState?> loadPinata() {
+    final id = _train?.id;
+    if (id == null) return Future.value();
+    if (_pinataFor != id || _pinata == null) {
+      _pinataFor = id;
+      try {
+        _pinata = _service.getOngoingPinata(channelId);
+      } on Object {
+        _pinata = Future.value();
+      }
+    }
+    return _pinata!;
   }
 
   @visibleForTesting
@@ -996,7 +1025,7 @@ abstract class HypeTrainStoreBase with Store {
   /// While realtime is down and something is showing, poll GQL (D12).
   void _updatePolling() {
     final active = _phase == HtPhase.ongoing || _phase == HtPhase.approaching;
-    if (_realtimeDegraded && active && !_disposed) {
+    if (_realtimeDegraded && active && !_disposed && !_inBackground) {
       _pollTimer ??= Timer.periodic(
         _pollInterval,
         (_) => unawaited(_refetch()),

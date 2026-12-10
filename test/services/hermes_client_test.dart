@@ -19,6 +19,11 @@ class _FakeSocket implements WebSocketChannel {
   @override
   WebSocketSink get sink => _sink;
 
+  Future<void> readyFuture = Future.value();
+
+  @override
+  Future<void> get ready => readyFuture;
+
   bool get closed => _sink.closed;
 
   /// What the client sent, decoded.
@@ -395,6 +400,24 @@ void main() {
       });
     });
 
+    test('an hour and more offline keeps trying, a minute apart at most', () {
+      fakeAsync((async) {
+        unawaited(client.subscribe('goals.1'));
+        async.flushMicrotasks();
+        for (var attempt = 0; attempt < 80; attempt++) {
+          final before = sockets.length;
+          sockets.last.hangUp();
+          async.flushMicrotasks();
+          async.elapse(const Duration(seconds: 60));
+          expect(
+            sockets.length,
+            greaterThan(before),
+            reason: 'attempt $attempt',
+          );
+        }
+      });
+    });
+
     test('a reconnect frame moves without charging the backoff', () {
       fakeAsync((async) {
         unawaited(client.subscribe('goals.1'));
@@ -645,6 +668,21 @@ void main() {
     expect(client.isConnected, isTrue);
   });
 
+  test('a socket that cannot connect reports nothing to the zone', () async {
+    final failing = HermesClient(
+      connect: (_) {
+        final socket = _FakeSocket()
+          ..readyFuture = Future.error(Exception('offline'));
+        sockets.add(socket);
+        return socket;
+      },
+    );
+    addTearDown(failing.dispose);
+    await failing.subscribe('goals.1');
+    await pumpEventQueue();
+    expect(sockets, hasLength(1));
+  });
+
   test('resuming without topics opens nothing', () async {
     client.pause();
     await client.resume();
@@ -658,6 +696,102 @@ void main() {
       'community-points-channel-v1.1',
       'creator-goals-events-v1.1',
       'celebration-events-v1.1',
+      'shoutout.1',
+      'content-classification-labels-v1.1',
+      'video-playback-by-id.1',
+      'broadcast-settings-update.1',
+      'channel-sub-gifts-v1.1',
     ]);
+  });
+
+  test('a sub gifts payload is delivered flat, with its type', () async {
+    final received = <HermesEvent>[];
+    client.events.listen(received.add);
+    await client.subscribe('channel-sub-gifts-v1.1');
+    final socket = sockets.single;
+    socket.receive(welcome);
+    await pumpEventQueue();
+    socket.receive(_subscribeOk(socket, 'channel-sub-gifts-v1.1', 'sub-1'));
+    await pumpEventQueue();
+    socket.receive(
+      jsonEncode({
+        'type': 'notification',
+        'id': 'n',
+        'notification': {
+          'subscription': {'id': 'sub-1'},
+          'type': 'pubsub',
+          'pubsub': jsonEncode({
+            'type': 'mystery-gift-purchase',
+            'count': 5,
+            'uuid': 'u',
+            'channel_id': '1',
+          }),
+        },
+      }),
+    );
+    await pumpEventQueue();
+    expect(received.single.type, 'mystery-gift-purchase');
+    expect(received.single.data['count'], 5);
+  });
+
+  test('a stream state payload is delivered flat, with its type', () async {
+    final received = <HermesEvent>[];
+    client.events.listen(received.add);
+    await client.subscribe('video-playback-by-id.1');
+    final socket = sockets.single;
+    socket.receive(welcome);
+    await pumpEventQueue();
+    socket.receive(_subscribeOk(socket, 'video-playback-by-id.1', 'sub-1'));
+    await pumpEventQueue();
+    socket.receive(
+      jsonEncode({
+        'type': 'notification',
+        'id': 'n',
+        'notification': {
+          'subscription': {'id': 'sub-1'},
+          'type': 'pubsub',
+          'pubsub': jsonEncode({
+            'type': 'viewcount',
+            'server_time': 1,
+            'viewers': 77,
+          }),
+        },
+      }),
+    );
+    await pumpEventQueue();
+
+    expect(received.single.type, 'viewcount');
+    expect(received.single.data['viewers'], 77);
+  });
+
+  test('a payload without a type is delivered whole', () async {
+    final received = <HermesEvent>[];
+    client.events.listen(received.add);
+    await client.subscribe('content-classification-labels-v1.1');
+    final socket = sockets.single;
+    socket.receive(welcome);
+    await pumpEventQueue();
+    socket.receive(
+      _subscribeOk(socket, 'content-classification-labels-v1.1', 'sub-1'),
+    );
+    await pumpEventQueue();
+    socket.receive(
+      jsonEncode({
+        'type': 'notification',
+        'id': 'n',
+        'notification': {
+          'subscription': {'id': 'sub-1'},
+          'type': 'pubsub',
+          'pubsub': jsonEncode({
+            'jitter': 0,
+            'content_classification_labels': <Object>[],
+          }),
+        },
+      }),
+    );
+    await pumpEventQueue();
+
+    expect(received.single.type, '');
+    expect(received.single.data['content_classification_labels'], isEmpty);
   });
 }

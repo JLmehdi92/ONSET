@@ -17,12 +17,15 @@ class EmoteTwitch {
   /// channel's subscriber emotes; empty otherwise.
   final String? tier;
 
+  final List<String>? format;
+
   const EmoteTwitch(
     this.id,
     this.name,
     this.emoteType,
     this.ownerId, {
     this.tier,
+    this.format,
   });
 
   factory EmoteTwitch.fromJson(Map<String, dynamic> json) =>
@@ -62,8 +65,20 @@ class RoomFFZ {
   final int set;
   final ImagesFFZ? vipBadge;
   final ImagesFFZ? modUrls;
+  final Map<String, List<dynamic>>? userBadgeIds;
 
-  const RoomFFZ(this.set, this.vipBadge, this.modUrls);
+  const RoomFFZ(this.set, this.vipBadge, this.modUrls, {this.userBadgeIds});
+
+  Map<String, List<String>> get badgeIdsByUser {
+    final byUser = <String, List<String>>{};
+    for (final MapEntry(key: badgeId, value: users)
+        in (userBadgeIds ?? const <String, List<dynamic>>{}).entries) {
+      for (final user in users) {
+        (byUser[user.toString()] ??= []).add(badgeId);
+      }
+    }
+    return byUser;
+  }
 
   factory RoomFFZ.fromJson(Map<String, dynamic> json) =>
       _$RoomFFZFromJson(json);
@@ -104,14 +119,22 @@ class EmoteFFZ {
   final ImagesFFZ urls;
   final ImagesFFZ? animated;
 
+  @JsonKey(defaultValue: false)
+  final bool modifier;
+
+  @JsonKey(name: 'modifier_flags', defaultValue: 0)
+  final int modifierFlags;
+
   const EmoteFFZ(
     this.name,
     this.height,
     this.width,
     this.owner,
     this.urls,
-    this.animated,
-  );
+    this.animated, {
+    this.modifier = false,
+    this.modifierFlags = 0,
+  });
 
   factory EmoteFFZ.fromJson(Map<String, dynamic> json) =>
       _$EmoteFFZFromJson(json);
@@ -148,7 +171,17 @@ class Emote7TVData {
   final Owner7TV? owner;
   final Emote7TVHost host;
 
-  const Emote7TVData(this.id, this.name, this.flags, this.owner, this.host);
+  @JsonKey(defaultValue: false)
+  final bool animated;
+
+  const Emote7TVData(
+    this.id,
+    this.name,
+    this.flags,
+    this.owner,
+    this.host, {
+    this.animated = false,
+  });
 
   factory Emote7TVData.fromJson(Map<String, dynamic> json) =>
       _$Emote7TVDataFromJson(json);
@@ -208,6 +241,17 @@ class Emote {
   final String? ownerUsername;
   final String? ownerId;
 
+  @JsonKey(defaultValue: false)
+  final bool animated;
+
+  @JsonKey(defaultValue: false)
+  final bool limitedTime;
+
+  final String? providerId;
+
+  @JsonKey(defaultValue: 0)
+  final int modifierFlags;
+
   const Emote({
     required this.name,
     this.realName,
@@ -221,7 +265,32 @@ class Emote {
     this.ownerDisplayName,
     this.ownerUsername,
     this.ownerId,
+    this.animated = false,
+    this.limitedTime = false,
+    this.providerId,
+    this.modifierFlags = 0,
   });
+
+  bool get hidesItself => modifierFlags & FfzModifier.hidden != 0;
+
+  Emote renamed(String newName) => Emote(
+    name: newName,
+    realName: newName == (realName ?? name) ? null : realName ?? name,
+    width: width,
+    height: height,
+    zeroWidth: zeroWidth,
+    url: url,
+    staticUrl: staticUrl,
+    subTier: subTier,
+    type: type,
+    ownerDisplayName: ownerDisplayName,
+    ownerUsername: ownerUsername,
+    ownerId: ownerId,
+    animated: animated,
+    limitedTime: limitedTime,
+    providerId: providerId,
+    modifierFlags: modifierFlags,
+  );
 
   factory Emote.fromTwitch(EmoteTwitch emote, EmoteType type) => Emote(
     name: emote.name,
@@ -238,6 +307,8 @@ class Emote {
     },
     type: type,
     ownerId: emote.ownerId,
+    animated: emote.format?.contains('animated') ?? false,
+    limitedTime: emote.emoteType == 'limitedtime',
   );
 
   factory Emote.fromBTTV(EmoteBTTV emote, EmoteType type) => Emote(
@@ -248,11 +319,14 @@ class Emote {
         ? 'https://cdn.betterttv.net/emote/${emote.id}/static/3x.webp'
         : null,
     type: type,
+    animated: emote.animated,
+    providerId: emote.id,
   );
 
   factory Emote.fromFFZ(EmoteFFZ emote, EmoteType type) => Emote(
     name: emote.name,
-    zeroWidth: false,
+    zeroWidth: emote.modifier,
+    modifierFlags: emote.modifier ? emote.modifierFlags : 0,
     width: emote.width,
     height: emote.height,
     url:
@@ -268,6 +342,7 @@ class Emote {
     type: type,
     ownerDisplayName: emote.owner.displayName,
     ownerUsername: emote.owner.name,
+    animated: emote.animated != null,
   );
 
   factory Emote.from7TV(Emote7TV emote, EmoteType type) {
@@ -296,6 +371,8 @@ class Emote {
       type: type,
       ownerDisplayName: emoteData.owner?.displayName,
       ownerUsername: emoteData.owner?.username,
+      animated: emoteData.animated,
+      providerId: emoteData.id,
     );
   }
 
@@ -323,6 +400,31 @@ class Emote {
   Map<String, dynamic> toJson() => _$EmoteToJson(this);
 }
 
+abstract final class FfzModifier {
+  static const hidden = 1;
+  static const flipX = 2;
+  static const flipY = 4;
+  static const growX = 8;
+  static const slide = 16;
+  static const appear = 32;
+  static const disappear = 64;
+  static const rotate = 128;
+  static const rotate90 = 256;
+  static const greyscale = 512;
+  static const sepia = 1024;
+  static const rainbow = 2048;
+  static const hyperRed = 4096;
+  static const hyperShake = 8192;
+  static const cursed = 16384;
+  static const jam = 32768;
+  static const bounce = 65536;
+
+  static const moving =
+      slide | appear | disappear | rotate | rainbow | hyperShake | jam | bounce;
+
+  static const tinted = greyscale | sepia | hyperRed | cursed | rainbow;
+}
+
 enum EmoteType {
   twitchBits,
   twitchFollower,
@@ -336,7 +438,9 @@ enum EmoteType {
   bttvChannel,
   bttvShared,
   sevenTVGlobal,
-  sevenTVChannel;
+  sevenTVChannel,
+  sevenTVPersonal,
+  bttvPersonal;
 
   @override
   String toString() {
@@ -367,6 +471,10 @@ enum EmoteType {
         return '7TV global emote';
       case EmoteType.sevenTVChannel:
         return '7TV channel emote';
+      case EmoteType.sevenTVPersonal:
+        return '7TV personal emote';
+      case EmoteType.bttvPersonal:
+        return 'BetterTTV personal emote';
     }
   }
 }

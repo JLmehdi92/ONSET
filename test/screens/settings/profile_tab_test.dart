@@ -59,13 +59,14 @@ void main() {
       expect(find.text('1'), findsOneWidget, reason: 'the blocked count');
       expect(find.text('Security and privacy'), findsOneWidget);
       expect(find.text('Connections'), findsOneWidget);
+      expect(find.text('My clips'), findsOneWidget);
       for (final section in ['General', 'Video', 'Chat', 'Other']) {
         expect(find.text(section), findsOneWidget);
       }
       expect(find.text('Notifications'), findsOneWidget);
       expect(find.text('Mentions on'), findsOneWidget);
       await tester.scrollUntilVisible(
-        find.text('Log out'),
+        find.text('ONSET v5.0.5 (68)'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -205,7 +206,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Settings), findsOneWidget);
       expect(find.text('Customize'.toUpperCase()), findsOneWidget);
-      expect(find.text('Blocked users, twitch.tv, log out'), findsOneWidget);
+      expect(find.text('Twitch session, blocked users, twitch.tv, log out'), findsOneWidget);
     });
 
     for (final mode in [ThemeMode.light, ThemeMode.dark]) {

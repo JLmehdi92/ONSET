@@ -129,7 +129,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingPermissionModerationDetail =>
-      'Bans, warnings, messages, chat modes';
+      'Bans, AutoMod, terms, shield mode, chat modes';
 
   @override
   String get onboardingPermissionClipsTitle => 'Clips';
@@ -448,12 +448,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String userActionsFollowOnTwitch({required String name}) {
-    return 'Follow $name on Twitch';
+  String userActionsFollow({required String name}) {
+    return 'Follow $name';
   }
 
   @override
-  String get userActionsFollowDetail => 'Opens the channel on twitch.tv';
+  String userActionsUnfollow({required String name}) {
+    return 'Unfollow $name';
+  }
 
   @override
   String get userActionsCopyLink => 'Copy link';
@@ -608,7 +610,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsReconnect => 'Reconnect';
 
   @override
-  String get settingsAccountCardDetail => 'Blocked users, twitch.tv, log out';
+  String get settingsAccountCardDetail =>
+      'Twitch session, blocked users, twitch.tv, log out';
 
   @override
   String get settingsAnonymous => 'Anonymous';
@@ -755,6 +758,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsExternalBrowser => 'Open links in external browser';
 
   @override
+  String get settingsConfirmLinks => 'Ask before opening links';
+
+  @override
+  String get settingsConfirmLinksDetail =>
+      'Shows where a link from chat or a channel’s profile leads before opening it.';
+
+  @override
+  String get linkConfirmTitle => 'Open this link?';
+
+  @override
+  String linkConfirmBody({required String host}) {
+    return 'This link leads to $host, outside ONSET.';
+  }
+
+  @override
+  String get linkConfirmDontAsk => 'Don’t ask again';
+
+  @override
+  String get linkConfirmOpen => 'Open';
+
+  @override
   String get settingsStreamLanguage => 'Stream language';
 
   @override
@@ -891,6 +915,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsBackgroundAudioDetail =>
       'Keeps a live stream playing when you leave the app or turn off the screen, with media controls in a notification.';
+
+  @override
+  String get settingsBackgroundAudioHeadphonesOnly => 'Only with headphones';
+
+  @override
+  String get settingsBackgroundAudioHeadphonesOnlyDetail =>
+      'Pauses the live stream when you leave the app with no headphones connected.';
+
+  @override
+  String get settingsAutoPip => 'Automatic picture-in-picture';
+
+  @override
+  String get settingsAutoPipDetail =>
+      'Keeps a playing video in a floating window when you leave the app.';
 
   @override
   String get settingsOverlay => 'Overlay';
@@ -1124,6 +1162,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTimestamps => 'Message timestamps';
 
   @override
+  String get settingsReadableNameColors => 'Readable name colors';
+
+  @override
+  String get settingsReadableNameColorsDetail =>
+      'Lightens or darkens name colors that would be hard to read on the background.';
+
+  @override
+  String get settingsReadableNameColorsLocked =>
+      'Always on while chat contrast is increased.';
+
+  @override
+  String get settingsIncreaseChatContrast => 'Increase chat contrast';
+
+  @override
+  String get settingsIncreaseChatContrastDetail =>
+      'Gives name colors a stronger contrast with the background.';
+
+  @override
   String get timestampDisabled => 'Disabled';
 
   @override
@@ -1141,6 +1197,13 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSyncDelayDetail =>
       'Holds each message for as long as the video is behind live, so chat matches what you see. Your own messages show right away.';
+
+  @override
+  String get settingsChatDelayMargin => 'Chat margin';
+
+  @override
+  String get settingsChatDelayMarginDetail =>
+      'Holds chat this much longer than the video is behind live, so messages never arrive before the moment they react to.';
 
   @override
   String get settingsMessageDelay => 'Message delay';
@@ -1182,6 +1245,25 @@ class AppLocalizationsEn extends AppLocalizations {
       'Secondary chat tabs are remembered when switching channels.';
 
   @override
+  String get settingsPortraitChatHeight => 'Chat height in portrait';
+
+  @override
+  String get settingsPortraitChatHeightDetail =>
+      'You can also drag the bar under the video.';
+
+  @override
+  String get portraitChatHeightLow => 'Low';
+
+  @override
+  String get portraitChatHeightMedium => 'Medium';
+
+  @override
+  String get portraitChatHeightHigh => 'High';
+
+  @override
+  String get portraitChatHeightCustom => 'Custom';
+
+  @override
   String get settingsAlerts => 'Alerts';
 
   @override
@@ -1200,6 +1282,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsCollapseGiftBombsDetail =>
       'Folds a gift bomb of five subs or more into its first line; tap “recipients” to see who got one.';
+
+  @override
+  String get settingsHideGiftSubNotices => 'Hide gift subs';
+
+  @override
+  String get settingsHideGiftSubNoticesDetail =>
+      'Gift subs, community gifts, and sponsored bonus subs no longer show in chat.';
+
+  @override
+  String get settingsHideGiftCount => 'Hide gift totals';
+
+  @override
+  String get settingsHideGiftCountDetail =>
+      'Leaves out how many subs a viewer has gifted in the channel.';
 
   @override
   String get settingsShowHypeTrains => 'Show Hype Trains';
@@ -1290,6 +1386,29 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sets the opacity of the chat overlay in full-screen mode.';
 
   @override
+  String get settingsTapToCloseOverlay => 'Tap to close chat overlay';
+
+  @override
+  String get settingsTapToCloseOverlayDetail =>
+      'Tapping an empty part of the chat over the video hides the chat.';
+
+  @override
+  String get settingsChatSwitching => 'Double-tap the video in landscape';
+
+  @override
+  String get settingsChatSwitchingOverlay => 'Chat over the video';
+
+  @override
+  String get settingsChatSwitchingDetail =>
+      'Double-tapping the video moves to the next layout turned on here. Keep at least two on.';
+
+  @override
+  String get settingsChatSwitchingColumn => 'Chat beside the video';
+
+  @override
+  String get settingsChatSwitchingHidden => 'No chat';
+
+  @override
   String get settingsFiltersGroup => 'Chat filters and muted keywords';
 
   @override
@@ -1328,6 +1447,29 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsShowFfzBadges => 'Show FFZ badges';
+
+  @override
+  String get settingsShow7tvBadges => 'Show 7TV badges';
+
+  @override
+  String get settingsShow7tvPaints => 'Show 7TV name paints';
+
+  @override
+  String get settingsShow7tvPersonalEmotes => 'Show 7TV personal emotes';
+
+  @override
+  String get settingsShowBttvPersonalEmotes => 'Show BTTV personal emotes';
+
+  @override
+  String get settingsShowFfzRoomBadges =>
+      'Show the channel’s FFZ moderator and VIP badges';
+
+  @override
+  String get settingsShowEmoteChangeNotices => 'Announce emote changes in chat';
+
+  @override
+  String get settingsShowEmoteChangeNoticesSubtitle =>
+      'When the channel adds, removes, or renames a 7TV or BTTV emote.';
 
   @override
   String get settingsRecentMessages => 'Recent messages';
@@ -1452,12 +1594,20 @@ class AppLocalizationsEn extends AppLocalizations {
       'Allow notifications for this app in the system settings.';
 
   @override
-  String get goLiveBellFailed => 'Couldn’t change the bell.';
+  String get notificationPermissionTitle => 'Allow notifications?';
 
   @override
-  String goLiveBell({required String name}) {
-    return 'Notify when $name goes live';
-  }
+  String get notificationPermissionMessage =>
+      'ONSET can tell you when a channel you follow goes live, when someone mentions you in chat, and when a stream you set a reminder for starts. Your device asks for permission next.';
+
+  @override
+  String get notificationPermissionNotNow => 'Not now';
+
+  @override
+  String get notificationPermissionContinue => 'Continue';
+
+  @override
+  String get goLiveBellFailed => 'Couldn’t change the bell.';
 
   @override
   String get mentionTitle => 'Chat mention notifications';
@@ -1845,6 +1995,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get streamOffline => 'Offline';
 
   @override
+  String get streamWatchLatestBroadcast => 'Watch latest broadcast';
+
+  @override
+  String get streamEndedPlayingBroadcast =>
+      'The stream ended. Playing its past broadcast.';
+
+  @override
   String streamFollowingForYears({required int count}) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -2093,8 +2250,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get contentWarningBack => 'Go back';
 
   @override
+  String audienceLabelMature({required String labels}) {
+    return 'For certain audiences: $labels';
+  }
+
+  @override
+  String get audienceLabelPaidPromotion => 'Includes paid promotion';
+
+  @override
+  String get audienceLabelHide => 'Hide labels';
+
+  @override
   String liveFeedHidden({required String name}) {
-    return 'You won’t see $name in Live for now.';
+    return 'You won’t see $name in Live anymore.';
   }
 
   @override
@@ -2535,9 +2703,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clipShare => 'Share';
 
   @override
-  String get clipsNoneForPeriod => 'No clips for this period';
-
-  @override
   String clipsShowingTop({required int count}) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -2575,10 +2740,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clipSyncedToClip => 'synced to the clip';
 
   @override
+  String get clipNoRecordedChat => 'This clip has no recorded chat.';
+
+  @override
   String playbackSubscriberOnly({required String subject}) {
     String _temp0 = intl.Intl.selectLogic(subject, {
       'clip': 'This clip is available only to subscribers.',
       'other': 'This video is available only to subscribers.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String playbackProxy({required String subject}) {
+    String _temp0 = intl.Intl.selectLogic(subject, {
+      'clip': 'Twitch blocks this clip while a VPN or proxy is in use.',
+      'other': 'Twitch blocks this video while a VPN or proxy is in use.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String playbackWifiRequired({required String subject}) {
+    String _temp0 = intl.Intl.selectLogic(subject, {
+      'clip': 'Connect to Wi-Fi to watch this clip.',
+      'other': 'Connect to Wi-Fi to watch this video.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String playbackUnsupportedDevice({required String subject}) {
+    String _temp0 = intl.Intl.selectLogic(subject, {
+      'clip': 'Your device can’t play this clip.',
+      'other': 'Your device can’t play this video.',
     });
     return '$_temp0';
   }
@@ -2745,6 +2940,41 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profilePopularClips => 'Popular clips';
+
+  @override
+  String get recapsTitle => 'Stream recaps';
+
+  @override
+  String get recapLabel => 'Recap';
+
+  @override
+  String get recapUntitled => 'Untitled recap';
+
+  @override
+  String recapClipCount({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString clips',
+      one: '$countString clip',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String recapOpen({required String title, required String details}) {
+    return 'Watch the recap $title, $details';
+  }
+
+  @override
+  String get recapReport => 'Report';
+
+  @override
+  String get recapUnavailable => 'This recap is no longer available.';
 
   @override
   String get profileThumbnail => 'Thumbnail';
@@ -3007,6 +3237,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get playerShowChatOverlay => 'Show chat overlay';
 
   @override
+  String get overlayChatMove => 'Move chat';
+
+  @override
+  String get overlayChatResize => 'Resize chat';
+
+  @override
+  String get followedDrawerTitle => 'Followed channels';
+
+  @override
+  String get followedDrawerLive => 'Live';
+
+  @override
+  String get followedDrawerEmpty => 'You don’t follow any channels yet.';
+
+  @override
+  String get followedDrawerFailed => 'Couldn’t load your followed channels.';
+
+  @override
   String get playerStopLooping => 'Stop looping';
 
   @override
@@ -3014,6 +3262,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get playerSettings => 'Settings';
+
+  @override
+  String get vodLockScreen => 'Lock screen';
+
+  @override
+  String get vodUnlockScreen => 'Unlock screen';
 
   @override
   String get playerReplay => 'Replay';
@@ -3079,12 +3333,318 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String channelFollowTooltip({required String name}) {
-    return 'Follow $name on Twitch';
+    return 'Follow $name';
   }
 
   @override
   String channelFollowingTooltip({required String name}) {
-    return 'Following $name · opens twitch.tv';
+    return 'You follow $name';
+  }
+
+  @override
+  String followDone({required String name}) {
+    return 'You now follow $name.';
+  }
+
+  @override
+  String unfollowDone({required String name}) {
+    return 'You no longer follow $name.';
+  }
+
+  @override
+  String followError({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'tooManyFollows':
+          'You follow too many channels. Unfollow one, then try again.',
+      'unverifiedEmail': 'Verify your email address on Twitch to follow.',
+      'unverifiedPhone': 'Verify your phone number on Twitch to follow.',
+      'unverifiedPhoneAndEmail':
+          'Verify your email address and phone number on Twitch to follow.',
+      'forbidden': 'Twitch doesn’t allow this follow.',
+      'refused': 'Twitch declined this follow.',
+      'noWebSession':
+          'ONSET isn’t connected to your Twitch web session. Log in to connect it.',
+      'signedOut':
+          'Twitch rejected ONSET’s web session. Log in again to restore it.',
+      'needsTvSession':
+          'Twitch’s anti-bot check refused this follow. Connect a Twitch session to follow from ONSET.',
+      'tvSessionExpired':
+          'Your Twitch session expired. Reconnect it, then try again.',
+      'integrityRefused':
+          'Twitch refused this follow with the error “failed integrity check”. Try again in a few minutes.',
+      'gqlError': 'Twitch answered with an error. Try again.',
+      'other': 'Couldn’t reach Twitch. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get followSignInNeeded =>
+      'Log in to ONSET to follow channels and categories.';
+
+  @override
+  String get followLogInAction => 'Log in';
+
+  @override
+  String get twitchTvSessionTitle => 'Twitch session';
+
+  @override
+  String get twitchTvSessionDetail =>
+      'Follow, claim points and make predictions without Twitch’s anti-bot check.';
+
+  @override
+  String twitchTvSessionState({required String state}) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'connected': 'Connected',
+      'expired': 'Expired',
+      'other': 'Not connected',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get twitchTvDisconnectTitle => 'Disconnect the Twitch session?';
+
+  @override
+  String get twitchTvDisconnectBody =>
+      'Follows, point claims, predictions and other account actions may stop working until you connect it again.';
+
+  @override
+  String get twitchTvDisconnect => 'Disconnect';
+
+  @override
+  String get twitchTvConnectTitle => 'Connect your Twitch session';
+
+  @override
+  String get twitchTvConnectBody =>
+      'Open the activation page, check that it shows the code below, then approve with the Twitch account you use in ONSET.';
+
+  @override
+  String get twitchTvConnectCodeLabel => 'Your code';
+
+  @override
+  String get twitchTvConnectCopy => 'Copy code';
+
+  @override
+  String get twitchTvConnectCopied => 'Code copied.';
+
+  @override
+  String get twitchTvConnectOpen => 'Open activation page';
+
+  @override
+  String get twitchTvConnectRequesting => 'Getting a code from Twitch…';
+
+  @override
+  String get twitchTvConnectWaiting => 'Waiting for your approval on Twitch…';
+
+  @override
+  String twitchTvConnectResult({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'connected':
+          'Twitch session connected. Account actions now go through it.',
+      'expired': 'This code expired. Get a new one to try again.',
+      'denied': 'The request was declined on Twitch.',
+      'wrongAccount':
+          'You approved with another Twitch account. Use the account you’re logged in to in ONSET.',
+      'other': 'Couldn’t reach Twitch. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get twitchTvConnectNewCode => 'Get a new code';
+
+  @override
+  String get twitchTvConnectAction => 'Connect';
+
+  @override
+  String get twitchTvPromptTitle => 'Connect a Twitch session?';
+
+  @override
+  String get twitchTvPromptBody =>
+      'Twitch’s anti-bot check refused this action. With a Twitch session, ONSET can follow, claim points, and make predictions without going through that check.';
+
+  @override
+  String get twitchTvPromptLater => 'Not now';
+
+  @override
+  String get twitchTvLoginOfferBody =>
+      'With a Twitch session, ONSET can follow, claim points, open chests, and make predictions without going through Twitch’s anti-bot check. It only takes a code from Twitch.';
+
+  @override
+  String unfollowConfirmTitle({required String name}) {
+    return 'Unfollow $name?';
+  }
+
+  @override
+  String get unfollowConfirmBody =>
+      'This changes what your Twitch account follows.';
+
+  @override
+  String get unfollowAction => 'Unfollow';
+
+  @override
+  String followConfirmTitle({required String name}) {
+    return 'Follow $name?';
+  }
+
+  @override
+  String get followDeepLinkBody =>
+      'A link asked ONSET to follow this channel with your Twitch account.';
+
+  @override
+  String get reportOpenOnTwitchAction => 'Open twitch.tv';
+
+  @override
+  String followSuggestionsTitle({required String name}) {
+    return 'You follow $name';
+  }
+
+  @override
+  String get followSuggestionsSubtitle => 'Also live in the same category';
+
+  @override
+  String get followAll => 'Follow all';
+
+  @override
+  String followAllConfirmTitle({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Follow these $count channels?',
+      one: 'Follow this channel?',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get followAllConfirmBody =>
+      'Each channel is added to the channels your Twitch account follows.';
+
+  @override
+  String followAllDone({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You now follow $count more channels.',
+      one: 'You now follow $count more channel.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String followAllStopped({
+    required int done,
+    required String name,
+    required String reason,
+  }) {
+    String _temp0 = intl.Intl.pluralLogic(
+      done,
+      locale: localeName,
+      other: 'You followed $done channels, then couldn’t follow $name.',
+      one: 'You followed 1 channel, then couldn’t follow $name.',
+      zero: 'Couldn’t follow $name.',
+    );
+    return '$_temp0 $reason';
+  }
+
+  @override
+  String followCalloutLine({required String name}) {
+    return 'Enjoying the stream? Follow $name to know when the channel goes live.';
+  }
+
+  @override
+  String get chatSyncTitle => 'Twitch account';
+
+  @override
+  String get chatSyncInSync =>
+      'Animated emotes, GIFs, and readable colors match your Twitch account.';
+
+  @override
+  String chatSyncDiffers({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count chat settings differ from your Twitch account.',
+      one: '1 chat setting differs from your Twitch account.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatSyncUseAccount => 'Use my Twitch settings';
+
+  @override
+  String get chatSyncUseAccountDetail =>
+      'Takes animated emotes, GIFs, and readable colors from your account.';
+
+  @override
+  String get chatSyncSave => 'Save to my Twitch account';
+
+  @override
+  String get chatSyncSaveDetail =>
+      'Twitch then uses these chat settings on your other devices.';
+
+  @override
+  String get chatSyncSaveConfirmTitle => 'Change your Twitch account?';
+
+  @override
+  String chatSyncSaveConfirmBody({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$count chat settings change on your Twitch account, not only in ONSET.',
+      one: '1 chat setting changes on your Twitch account, not only in ONSET.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatSyncSaveAction => 'Save';
+
+  @override
+  String get chatSyncApplied => 'Your Twitch chat settings are now in use.';
+
+  @override
+  String get chatSyncUnavailable =>
+      'Couldn’t load the chat settings of your Twitch account. Log in again, or try again later.';
+
+  @override
+  String get giftSettingsTitle => 'Gifted subs';
+
+  @override
+  String get giftFollowedOnly =>
+      'Block gifted subs in channels you don’t follow';
+
+  @override
+  String get giftFollowedOnlyDetail =>
+      'Nobody can gift you a sub in a channel you don’t follow.';
+
+  @override
+  String get giftHideCount => 'Hide your gift count';
+
+  @override
+  String get giftHideCountDetail =>
+      'Others won’t see how many subs you’ve gifted.';
+
+  @override
+  String get giftSettingsConfirmTitle => 'Change this Twitch setting?';
+
+  @override
+  String get giftSettingsConfirmBody =>
+      'It changes on your Twitch account, not only in ONSET.';
+
+  @override
+  String get giftSettingsChange => 'Change';
+
+  @override
+  String get giftSettingsUnavailable =>
+      'Couldn’t load your gifted sub settings. Log in again, or try again later.';
+
+  @override
+  String channelRestrictedBanner({required String name}) {
+    return '$name’s account is temporarily restricted for breaking Twitch’s community guidelines.';
   }
 
   @override
@@ -3191,6 +3751,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get livePlayerAudioOnly => 'Audio only';
 
   @override
+  String get livePlayerQualityUnavailable => 'Not available to you';
+
+  @override
+  String livePlayerQualityUnavailableBitrate({required String bitrate}) {
+    return '$bitrate · Not available to you';
+  }
+
+  @override
   String get livePlayerMeasurement => 'Measurement';
 
   @override
@@ -3207,9 +3775,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get livePlayerResetStatsDetail => 'Start a new latency measurement';
 
   @override
+  String get livePlayerPlayback => 'Playback';
+
+  @override
+  String get livePlayerShareChannel => 'Share channel';
+
+  @override
   String livePlayerSharedChatTitle({required String title}) {
     return 'Shared chat · $title';
   }
+
+  @override
+  String get sharedChatStarted => 'Shared chat started';
+
+  @override
+  String get sharedChatOngoing => 'This chat is shared';
+
+  @override
+  String sharedChatStartedBody({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Messages from $count other channels show here too.',
+      one: 'Messages from another channel show here too.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sharedChatWith => 'Sharing chat with';
 
   @override
   String get livePlayerUptime => 'Stream uptime';
@@ -3224,6 +3818,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String liveCaptionsTrack({required int number}) {
     return 'Captions $number';
   }
+
+  @override
+  String freePreviewTitle({required String name}) {
+    return '$name’s stream is for subscribers only';
+  }
+
+  @override
+  String freePreviewTitleTier2({required String name}) {
+    return '$name’s stream is for Tier 2 and Tier 3 subscribers only';
+  }
+
+  @override
+  String freePreviewTitleTier3({required String name}) {
+    return '$name’s stream is for Tier 3 subscribers only';
+  }
+
+  @override
+  String freePreviewRemaining({required String time}) {
+    return 'Free preview: $time left';
+  }
+
+  @override
+  String get freePreviewHide => 'Hide';
+
+  @override
+  String get freePreviewEndedTitle => 'Your free preview has ended';
+
+  @override
+  String freePreviewEndedBody({required String name}) {
+    return 'Subscribe on twitch.tv to keep watching and support $name.';
+  }
+
+  @override
+  String get freePreviewWebPlayer => 'Try the web player';
 
   @override
   String liveRefusedSubscribersOnly({required String name}) {
@@ -3245,6 +3873,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get liveRefused => 'Twitch refused this stream.';
+
+  @override
+  String get liveRefusedProxy =>
+      'Twitch blocks this stream while a VPN or proxy is in use.';
+
+  @override
+  String get liveRefusedWifiRequired =>
+      'Connect to Wi-Fi to watch this stream.';
+
+  @override
+  String get liveRefusedUnsupportedDevice =>
+      'Your device can’t play this stream.';
 
   @override
   String liveRefusedBecause({required String reason}) {
@@ -3344,6 +3984,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get latencyStatsLiveJumps => 'Jumps to live';
+
+  @override
+  String get latencyStatsSlowFrames => 'Slow frames';
 
   @override
   String get latencyAutoOff => 'off';
@@ -3484,13 +4127,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clipCreateThumbnail => 'Clip thumbnail';
 
   @override
-  String get clipCreateEdit => 'Edit';
-
-  @override
-  String get clipCreateEditDetail =>
-      'Title and moment, in the twitch.tv clip editor';
-
-  @override
   String get clipCreateEditorTitle => 'Edit clip';
 
   @override
@@ -3507,6 +4143,51 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get clipCreateFailedNotClippable =>
       'This channel doesn’t allow clips of this category.';
+
+  @override
+  String clipCreateIneligible({required String reason}) {
+    String _temp0 = intl.Intl.selectLogic(reason, {
+      'notSubscribed': 'Subscribe to this channel to create a clip.',
+      'notFollowing': 'Follow this channel to create a clip.',
+      'followingTooShort':
+          'You haven’t followed this channel long enough to create a clip.',
+      'djCategory':
+          'In the DJs category, only channels in the Twitch DJ program can be clipped.',
+      'participatingDj': 'Channels in the Twitch DJ program can’t be clipped.',
+      'other': 'You can’t clip this channel.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String clipCreateFollowLength({required String duration}) {
+    return 'You need to have followed this channel for at least $duration to create a clip.';
+  }
+
+  @override
+  String leadModConfirmTitle({required String change, required String name}) {
+    String _temp0 = intl.Intl.selectLogic(change, {
+      'add': 'Make $name a lead moderator?',
+      'other': 'Remove $name as a lead moderator?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get leadModConfirmBody =>
+      'This changes the role on your Twitch channel.';
+
+  @override
+  String leadModConfirmAction({required String change}) {
+    String _temp0 = intl.Intl.selectLogic(change, {
+      'add': 'Add',
+      'other': 'Remove',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get profileDjBadge => 'Official Twitch DJ';
 
   @override
   String get clipCreateFailedRateLimited =>
@@ -3727,6 +4408,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String highlightPinnedBy({required String name}) {
     return 'by $name';
   }
+
+  @override
+  String get highlightHideForMe => 'Hide for me';
+
+  @override
+  String chatPinnedBy({required String name}) {
+    return '$name pinned a message.';
+  }
+
+  @override
+  String get chatPinnedNew => 'A message was pinned.';
 
   @override
   String raidViewers({required int count}) {
@@ -4658,6 +5350,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatReconnectingNotice => 'Reconnecting to chat…';
 
   @override
+  String get chatExpandedAnnouncement => 'Chat expanded';
+
+  @override
+  String get chatCollapsedAnnouncement => 'Chat collapsed';
+
+  @override
   String chatSyncIn({required int seconds}) {
     return 'Chat will sync in ${seconds}s…';
   }
@@ -4673,6 +5371,41 @@ class AppLocalizationsEn extends AppLocalizations {
     required String emote,
   }) {
     return '$name removed the 7TV emote “$emote” from chat.';
+  }
+
+  @override
+  String chatSevenTvEmoteRenamed({
+    required String name,
+    required String old,
+    required String emote,
+  }) {
+    return '$name renamed the 7TV emote “$old” to “$emote”.';
+  }
+
+  @override
+  String chatSevenTvEmoteSetSwitched({
+    required String name,
+    required String set,
+  }) {
+    return '$name switched this channel’s 7TV emotes to the set “$set”.';
+  }
+
+  @override
+  String get chatSevenTvSomeone => 'Someone';
+
+  @override
+  String chatBttvEmoteAdded({required String emote}) {
+    return 'The BTTV emote “$emote” was added to chat.';
+  }
+
+  @override
+  String chatBttvEmoteRemoved({required String emote}) {
+    return 'The BTTV emote “$emote” was removed from chat.';
+  }
+
+  @override
+  String chatBttvEmoteRenamed({required String old, required String emote}) {
+    return 'The BTTV emote “$old” was renamed “$emote”.';
   }
 
   @override
@@ -4707,7 +5440,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String chatWhisperSent({required String name}) {
-    return 'Whisper sent to $name.';
+    return 'Whisper sent to $name. The conversation is in your whispers.';
   }
 
   @override
@@ -4718,6 +5451,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String chatWhisperNoUser({required String login}) {
     return 'Couldn’t whisper: no user named $login.';
+  }
+
+  @override
+  String chatUserCardNoUser({required String login}) {
+    return 'Couldn’t open the user card: no user named $login.';
+  }
+
+  @override
+  String chatUserCardFailed({required String login}) {
+    return 'Couldn’t open the user card for $login.';
   }
 
   @override
@@ -4795,6 +5538,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'block': 'Block a user',
       'unblock': 'Unblock a user',
       'w': 'Whisper a user',
+      'user': 'Open a user’s card',
+      'disconnect': 'Reconnect to chat',
       'help': 'List the commands',
       'ban': 'Ban a user',
       'unban': 'Lift a ban',
@@ -4813,6 +5558,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'emoteonlyoff': 'Turn emote-only mode off',
       'uniquechat': 'Turn unique chat mode on (no repeated messages)',
       'uniquechatoff': 'Turn unique chat mode off',
+      'announce': 'Send an announcement',
+      'announceblue': 'Send a blue announcement',
+      'announcegreen': 'Send a green announcement',
+      'announceorange': 'Send an orange announcement',
+      'announcepurple': 'Send a purple announcement',
+      'shoutout': 'Give a shoutout to a channel',
+      'shield': 'Turn shield mode on',
+      'shieldoff': 'Turn shield mode off',
+      'monitor': 'Monitor a user’s messages',
+      'unmonitor': 'Stop monitoring a user',
+      'restrict': 'Restrict a user (only moderators see their messages)',
+      'unrestrict': 'Lift a user’s restriction',
+      'mods': 'List the moderators',
+      'vips': 'List the VIPs',
+      'mod': 'Make a user a moderator',
+      'unmod': 'Remove a moderator',
+      'vip': 'Make a user a VIP',
+      'unvip': 'Remove a VIP',
+      'leadmod': 'Add a lead moderator',
+      'unleadmod': 'Remove a lead moderator',
+      'marker': 'Add a stream marker',
+      'commercial': 'Run an ad break (30, 60, 90, 120, 150, or 180 seconds)',
+      'raid': 'Raid a channel',
+      'unraid': 'Cancel the raid',
       'other': '',
     });
     return '$_temp0';
@@ -4911,6 +5680,41 @@ class AppLocalizationsEn extends AppLocalizations {
       'emoteOnlyOff': 'turn emote-only mode off',
       'uniqueChatOn': 'turn unique chat mode on',
       'uniqueChatOff': 'turn unique chat mode off',
+      'announce': 'send the announcement',
+      'shoutout': 'send the shoutout',
+      'mods': 'list the moderators',
+      'vips': 'list the VIPs',
+      'mod': 'add the moderator',
+      'unmod': 'remove the moderator',
+      'vip': 'add the VIP',
+      'unvip': 'remove the VIP',
+      'shieldOn': 'turn shield mode on',
+      'shieldOff': 'turn shield mode off',
+      'marker': 'add the stream marker',
+      'commercial': 'start the ad break',
+      'raid': 'start the raid',
+      'unraid': 'cancel the raid',
+      'monitor': 'monitor the user',
+      'unmonitor': 'stop monitoring the user',
+      'restrict': 'restrict the user',
+      'unrestrict': 'lift the restriction',
+      'blockTerm': 'add the blocked term',
+      'unblockTerm': 'remove the blocked term',
+      'allowMessage': 'allow the message',
+      'denyMessage': 'deny the message',
+      'approveUnban': 'approve the unban request',
+      'denyUnban': 'deny the unban request',
+      'createPoll': 'start the poll',
+      'endPoll': 'end the poll',
+      'createPrediction': 'start the prediction',
+      'lockPrediction': 'lock the prediction',
+      'resolvePrediction': 'confirm the result',
+      'cancelPrediction': 'cancel the prediction',
+      'fulfil': 'complete the request',
+      'refund': 'refund the request',
+      'updateStream': 'save the stream info',
+      'load': 'load the list',
+      'loadStream': 'load the stream info',
       'other': 'do that',
     });
     return 'Couldn’t $_temp0: $reason';
@@ -4936,6 +5740,41 @@ class AppLocalizationsEn extends AppLocalizations {
       'emoteOnlyOff': 'turn emote-only mode off',
       'uniqueChatOn': 'turn unique chat mode on',
       'uniqueChatOff': 'turn unique chat mode off',
+      'announce': 'send the announcement',
+      'shoutout': 'send the shoutout',
+      'mods': 'list the moderators',
+      'vips': 'list the VIPs',
+      'mod': 'add the moderator',
+      'unmod': 'remove the moderator',
+      'vip': 'add the VIP',
+      'unvip': 'remove the VIP',
+      'shieldOn': 'turn shield mode on',
+      'shieldOff': 'turn shield mode off',
+      'marker': 'add the stream marker',
+      'commercial': 'start the ad break',
+      'raid': 'start the raid',
+      'unraid': 'cancel the raid',
+      'monitor': 'monitor the user',
+      'unmonitor': 'stop monitoring the user',
+      'restrict': 'restrict the user',
+      'unrestrict': 'lift the restriction',
+      'blockTerm': 'add the blocked term',
+      'unblockTerm': 'remove the blocked term',
+      'allowMessage': 'allow the message',
+      'denyMessage': 'deny the message',
+      'approveUnban': 'approve the unban request',
+      'denyUnban': 'deny the unban request',
+      'createPoll': 'start the poll',
+      'endPoll': 'end the poll',
+      'createPrediction': 'start the prediction',
+      'lockPrediction': 'lock the prediction',
+      'resolvePrediction': 'confirm the result',
+      'cancelPrediction': 'cancel the prediction',
+      'fulfil': 'complete the request',
+      'refund': 'refund the request',
+      'updateStream': 'save the stream info',
+      'load': 'load the list',
+      'loadStream': 'load the stream info',
       'other': 'do that',
     });
     return 'Couldn’t $_temp0 (unexpected error).';
@@ -4960,6 +5799,868 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get chatModNotThrough => 'That didn’t go through. Try again.';
+
+  @override
+  String chatAutoModHeld({required String name}) {
+    return 'AutoMod is holding a message from $name.';
+  }
+
+  @override
+  String get chatAutoModReview => 'Review';
+
+  @override
+  String get chatCommandArgChannel => 'channel';
+
+  @override
+  String get chatCommandArgDescription => 'description';
+
+  @override
+  String chatModAction({
+    required String action,
+    required String moderator,
+    required String user,
+    required String duration,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(action, {
+      'ban': '$moderator banned $user.',
+      'timeout': '$moderator timed out $user for $duration.',
+      'timeoutUnknown': '$moderator timed out $user.',
+      'unban': '$moderator unbanned $user.',
+      'untimeout': '$moderator lifted the timeout on $user.',
+      'warn': '$moderator warned $user.',
+      'delete': '$moderator deleted a message from $user.',
+      'clear': '$moderator cleared the chat.',
+      'mod': '$moderator made $user a moderator.',
+      'unmod': '$moderator removed $user as a moderator.',
+      'vip': '$moderator made $user a VIP.',
+      'unvip': '$moderator removed $user as a VIP.',
+      'raid': '$moderator started a raid on $user.',
+      'unraid': '$moderator canceled the raid on $user.',
+      'addBlockedTerm': '$moderator added a blocked term.',
+      'removeBlockedTerm': '$moderator removed a blocked term.',
+      'addPermittedTerm': '$moderator added a permitted term.',
+      'removePermittedTerm': '$moderator removed a permitted term.',
+      'approveUnbanRequest':
+          '$moderator approved the unban request from $user.',
+      'denyUnbanRequest': '$moderator denied the unban request from $user.',
+      'emoteonly': '$moderator turned emote-only mode on.',
+      'emoteonlyoff': '$moderator turned emote-only mode off.',
+      'followers': '$moderator turned followers-only mode on.',
+      'followersoff': '$moderator turned followers-only mode off.',
+      'slow': '$moderator turned slow mode on.',
+      'slowoff': '$moderator turned slow mode off.',
+      'subscribers': '$moderator turned subscribers-only mode on.',
+      'subscribersoff': '$moderator turned subscribers-only mode off.',
+      'uniquechat': '$moderator turned unique chat mode on.',
+      'uniquechatoff': '$moderator turned unique chat mode off.',
+      'other': '$moderator took a moderation action.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatModActionWithReason({
+    required String line,
+    required String reason,
+  }) {
+    return '$line Reason: “$reason”.';
+  }
+
+  @override
+  String get chatModAnnounced => 'Announcement sent.';
+
+  @override
+  String chatModBroadcasterOnly({required String command}) {
+    return '$command only works in your own channel.';
+  }
+
+  @override
+  String chatModCommercialStarted({required String duration}) {
+    return 'Ad break started ($duration).';
+  }
+
+  @override
+  String get chatModMarkerAdded => 'Stream marker added.';
+
+  @override
+  String chatModModeratorList({required int count, required String names}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Moderators ($count): $names',
+      one: 'Moderator ($count): $names',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatModRaidCanceled => 'Raid canceled.';
+
+  @override
+  String chatModRaidStarted({required String name}) {
+    return 'Preparing the raid on $name.';
+  }
+
+  @override
+  String chatModRoleChanged({required String change, required String name}) {
+    String _temp0 = intl.Intl.selectLogic(change, {
+      'moderatorAdded': '$name is now a moderator.',
+      'moderatorRemoved': '$name is no longer a moderator.',
+      'vipAdded': '$name is now a VIP.',
+      'vipRemoved': '$name is no longer a VIP.',
+      'leadModeratorAdded': '$name is now a lead moderator.',
+      'leadModeratorRemoved': '$name is no longer a lead moderator.',
+      'other': '$name’s role changed.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatModRoleListEmpty({required String role}) {
+    String _temp0 = intl.Intl.selectLogic(role, {
+      'moderator': 'This channel has no moderators.',
+      'vip': 'This channel has no VIPs.',
+      'other': 'Nobody has this role.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatModShield({required String state}) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'on': 'Shield mode is on.',
+      'other': 'Shield mode is off.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatModShoutoutSent({required String name}) {
+    return 'Shoutout sent to $name.';
+  }
+
+  @override
+  String chatModSuspicion({required String change, required String name}) {
+    String _temp0 = intl.Intl.selectLogic(change, {
+      'monitor': '$name is now monitored.',
+      'unmonitor': '$name is no longer monitored.',
+      'restrict': '$name is now restricted.',
+      'unrestrict': '$name is no longer restricted.',
+      'other': '$name’s status changed.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get chatModViewList => 'View list';
+
+  @override
+  String chatModVipList({required int count, required String names}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'VIPs ($count): $names',
+      one: 'VIP ($count): $names',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatShieldModeChangedBy({
+    required String state,
+    required String moderator,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'on': '$moderator turned shield mode on.',
+      'other': '$moderator turned shield mode off.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatShoutoutNotice({required String name}) {
+    return 'Shoutout to $name! Check out their channel.';
+  }
+
+  @override
+  String get chatShoutoutView => 'View';
+
+  @override
+  String get modToolsActionLog => 'Mod actions';
+
+  @override
+  String get modToolsActionLogCaption =>
+      'Actions taken in this chat since you opened it.';
+
+  @override
+  String get modToolsActionLogDetail => 'Who did what, live';
+
+  @override
+  String get modToolsActionLogEmpty => 'No mod actions yet';
+
+  @override
+  String get modToolsAdd => 'Add';
+
+  @override
+  String get modToolsAddChoice => 'Add a choice';
+
+  @override
+  String get modToolsAddOutcome => 'Add an outcome';
+
+  @override
+  String get modToolsAllow => 'Allow';
+
+  @override
+  String get modToolsAnnounce => 'Send an announcement';
+
+  @override
+  String get modToolsAnnounceCaption => 'Highlighted in chat for everyone.';
+
+  @override
+  String get modToolsAnnounceColor => 'Color';
+
+  @override
+  String modToolsAnnounceColorName({required String color}) {
+    String _temp0 = intl.Intl.selectLogic(color, {
+      'primary': 'Channel color',
+      'blue': 'Blue',
+      'green': 'Green',
+      'orange': 'Orange',
+      'purple': 'Purple',
+      'other': 'Channel color',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsAnnounceLabel => 'Announcement';
+
+  @override
+  String get modToolsAnnounceSend => 'Send';
+
+  @override
+  String get modToolsApprove => 'Approve';
+
+  @override
+  String get modToolsAutoModCaption =>
+      'Messages AutoMod is holding for review.';
+
+  @override
+  String get modToolsAutoModEmpty => 'No messages are waiting';
+
+  @override
+  String get modToolsAutoModEmptyDetail => 'Nothing to review';
+
+  @override
+  String modToolsAutoModPending({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count messages waiting',
+      one: '$count message waiting',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsAutoModQueue => 'AutoMod queue';
+
+  @override
+  String get modToolsBlockedTermAdded => 'Blocked term added.';
+
+  @override
+  String get modToolsBlockedTermRemoved => 'Blocked term removed.';
+
+  @override
+  String get modToolsBlockedTermTooShort =>
+      'A blocked term needs at least 2 characters.';
+
+  @override
+  String get modToolsBlockedTerms => 'Blocked terms';
+
+  @override
+  String get modToolsBlockedTermsCaption =>
+      'Messages with these terms never reach chat.';
+
+  @override
+  String get modToolsBlockedTermsEmpty => 'No blocked terms';
+
+  @override
+  String get modToolsCaptionBroadcaster => 'You own this channel';
+
+  @override
+  String get modToolsCaptionModerator => 'You moderate this channel';
+
+  @override
+  String get modToolsCategoryLabel => 'Category';
+
+  @override
+  String get modToolsCategoryNone => 'No category';
+
+  @override
+  String get modToolsChannelLabel => 'Channel name';
+
+  @override
+  String modToolsChoiceLabel({required int number}) {
+    return 'Choice $number';
+  }
+
+  @override
+  String get modToolsClearResolved => 'Clear resolved';
+
+  @override
+  String get modToolsCommercial => 'Run an ad';
+
+  @override
+  String get modToolsCommercialMessage =>
+      'Every viewer sees the ad. Pick its length.';
+
+  @override
+  String get modToolsCommercialStart => 'Run ad';
+
+  @override
+  String get modToolsCommercialTitle => 'Run an ad?';
+
+  @override
+  String get modToolsConfirm => 'Confirm';
+
+  @override
+  String get modToolsDeny => 'Deny';
+
+  @override
+  String get modToolsEntryDetail => 'AutoMod, terms, shield mode, and more';
+
+  @override
+  String get modToolsFulfil => 'Complete';
+
+  @override
+  String get modToolsFulfilled => 'Request completed.';
+
+  @override
+  String modToolsHeldLevel({required String reason, required int level}) {
+    return '$reason · level $level';
+  }
+
+  @override
+  String modToolsHeldReason({required String reason}) {
+    String _temp0 = intl.Intl.selectLogic(reason, {
+      'automod': 'AutoMod',
+      'blockedTerm': 'Blocked term',
+      'blockedLink': 'Blocked link',
+      'other': 'AutoMod',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String modToolsHeldStatus({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'pending': 'Waiting',
+      'approved': 'Allowed',
+      'denied': 'Denied',
+      'expired': 'Expired',
+      'other': 'Waiting',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsLogInToEnable => 'Log in again to use this';
+
+  @override
+  String get modToolsMakeModerator => 'Make moderator';
+
+  @override
+  String get modToolsMakeVip => 'Make VIP';
+
+  @override
+  String get modToolsMarker => 'Add a stream marker';
+
+  @override
+  String get modToolsMarkerAdd => 'Add';
+
+  @override
+  String get modToolsMarkerLabel => 'Description (optional)';
+
+  @override
+  String get modToolsMarkerTitle => 'Add a stream marker';
+
+  @override
+  String modToolsModeratorCount({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count moderators',
+      one: '$count moderator',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsModerators => 'Moderators';
+
+  @override
+  String get modToolsMonitor => 'Monitor messages';
+
+  @override
+  String get modToolsMoreActions => 'More mod actions';
+
+  @override
+  String modToolsOutcomeLabel({required int number}) {
+    return 'Outcome $number';
+  }
+
+  @override
+  String get modToolsPermittedTerms => 'Permitted terms';
+
+  @override
+  String get modToolsPollDuration => 'Duration';
+
+  @override
+  String get modToolsPollEnd => 'End poll';
+
+  @override
+  String get modToolsPollEndMessage => 'Voting stops now and the results show.';
+
+  @override
+  String get modToolsPollEndTitle => 'End the poll?';
+
+  @override
+  String get modToolsPollEnded => 'Poll ended.';
+
+  @override
+  String get modToolsPollLive => 'Poll in progress';
+
+  @override
+  String get modToolsPollStart => 'Start poll';
+
+  @override
+  String get modToolsPollStarted => 'Poll started.';
+
+  @override
+  String get modToolsPolls => 'Polls';
+
+  @override
+  String get modToolsPollsCaption => 'Ask chat a question.';
+
+  @override
+  String get modToolsPredictionCancel => 'Cancel prediction';
+
+  @override
+  String get modToolsPredictionCancelMessage =>
+      'Everyone gets their channel points back.';
+
+  @override
+  String get modToolsPredictionCancelTitle => 'Cancel the prediction?';
+
+  @override
+  String get modToolsPredictionLive => 'Prediction in progress';
+
+  @override
+  String get modToolsPredictionLock => 'Lock';
+
+  @override
+  String get modToolsPredictionLockMessage =>
+      'No one can predict after this, and it can’t be undone.';
+
+  @override
+  String get modToolsPredictionLockTitle => 'Lock the prediction?';
+
+  @override
+  String get modToolsPredictionLocked => 'Prediction locked';
+
+  @override
+  String get modToolsPredictionPickWinner => 'Pick as result';
+
+  @override
+  String modToolsPredictionPoints({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString points',
+      one: '$countString point',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsPredictionResolve => 'Confirm result';
+
+  @override
+  String modToolsPredictionResolveMessage({required String outcome}) {
+    return '“$outcome” wins. Channel points go to the people who picked it.';
+  }
+
+  @override
+  String get modToolsPredictionResolveTitle => 'Confirm the result?';
+
+  @override
+  String get modToolsPredictionStart => 'Start prediction';
+
+  @override
+  String get modToolsPredictionStarted => 'Prediction started.';
+
+  @override
+  String modToolsPredictionUpdated({required String state}) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'locked': 'Prediction locked.',
+      'resolved': 'Result confirmed.',
+      'canceled': 'Prediction canceled.',
+      'other': 'Prediction updated.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String modToolsPredictionUsers({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count predictors',
+      one: '$count predictor',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsPredictionWindow => 'Time to predict';
+
+  @override
+  String get modToolsPredictions => 'Predictions';
+
+  @override
+  String get modToolsPredictionsCaption => 'Let chat bet channel points.';
+
+  @override
+  String get modToolsQuestionLabel => 'Question';
+
+  @override
+  String get modToolsRaid => 'Raid a channel';
+
+  @override
+  String get modToolsRaidCancel => 'Cancel the raid';
+
+  @override
+  String get modToolsRaidCancelMessage => 'Your viewers stay here.';
+
+  @override
+  String get modToolsRaidCancelTitle => 'Cancel the raid?';
+
+  @override
+  String get modToolsRaidMessage =>
+      'Your viewers leave for this channel once the countdown ends.';
+
+  @override
+  String get modToolsRaidStart => 'Start raid';
+
+  @override
+  String get modToolsRaidTitle => 'Raid a channel';
+
+  @override
+  String modToolsRedemptionReward({required String reward, required int cost}) {
+    final intl.NumberFormat costNumberFormat = intl.NumberFormat.decimalPattern(
+      localeName,
+    );
+    final String costString = costNumberFormat.format(cost);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      cost,
+      locale: localeName,
+      other: '$costString points',
+      one: '$costString point',
+    );
+    return '$reward · $_temp0';
+  }
+
+  @override
+  String get modToolsRefund => 'Refund';
+
+  @override
+  String modToolsRefundMessage({required String name, required String reward}) {
+    return '$name gets back the points spent on “$reward”.';
+  }
+
+  @override
+  String get modToolsRefundTitle => 'Refund this request?';
+
+  @override
+  String get modToolsRefunded => 'Request refunded.';
+
+  @override
+  String get modToolsRemove => 'Remove';
+
+  @override
+  String get modToolsRemoveModerator => 'Remove moderator';
+
+  @override
+  String modToolsRemoveTag({required String tag}) {
+    return 'Remove $tag';
+  }
+
+  @override
+  String modToolsRemoveTermMessage({required String term}) {
+    return 'Messages with “$term” will reach chat again.';
+  }
+
+  @override
+  String get modToolsRemoveTermTitle => 'Remove this blocked term?';
+
+  @override
+  String get modToolsRemoveVip => 'Remove VIP';
+
+  @override
+  String modToolsRequestedOn({required String date}) {
+    return 'Sent $date';
+  }
+
+  @override
+  String get modToolsRestrict => 'Restrict';
+
+  @override
+  String modToolsRestrictMessage({required String name}) {
+    return 'Only moderators will see messages from $name.';
+  }
+
+  @override
+  String get modToolsRestrictTitle => 'Restrict this user?';
+
+  @override
+  String get modToolsRewardQueueWeb => 'Full reward queue';
+
+  @override
+  String get modToolsRewardRequests => 'Reward requests';
+
+  @override
+  String get modToolsRewardRequestsCaption =>
+      'Twitch only lets this app manage rewards created in ONSET. The full queue is on twitch.tv.';
+
+  @override
+  String get modToolsRewardRequestsEmpty => 'No requests waiting';
+
+  @override
+  String modToolsRoleConfirmMessage({
+    required String change,
+    required String name,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(change, {
+      'addModerator': '$name will be able to moderate this chat.',
+      'removeModerator': '$name will no longer be able to moderate this chat.',
+      'addVip': '$name will get the VIP badge.',
+      'removeVip': '$name will lose the VIP badge.',
+      'other': '$name’s role will change.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String modToolsRoleConfirmTitle({required String change}) {
+    String _temp0 = intl.Intl.selectLogic(change, {
+      'addModerator': 'Make moderator?',
+      'removeModerator': 'Remove moderator?',
+      'addVip': 'Make VIP?',
+      'removeVip': 'Remove VIP?',
+      'other': 'Change role?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsSave => 'Save';
+
+  @override
+  String modToolsSeconds({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '${count}s',
+      one: '${count}s',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsSectionChannel => 'Your channel';
+
+  @override
+  String get modToolsSectionChat => 'Chat tools';
+
+  @override
+  String get modToolsSectionLive => 'Live';
+
+  @override
+  String get modToolsShieldMode => 'Shield mode';
+
+  @override
+  String get modToolsShieldModeDetail => 'Your preset protections, in one tap';
+
+  @override
+  String get modToolsShieldModeOn => 'Shield mode on';
+
+  @override
+  String get modToolsShoutout => 'Give a shoutout';
+
+  @override
+  String get modToolsShoutoutDetail => 'Point chat to another channel';
+
+  @override
+  String get modToolsShoutoutSend => 'Send';
+
+  @override
+  String get modToolsShoutoutTitle => 'Give a shoutout';
+
+  @override
+  String get modToolsShoutoutUser => 'Give a shoutout';
+
+  @override
+  String get modToolsShowActionsInChat => 'Show mod actions in chat';
+
+  @override
+  String get modToolsStreamInfo => 'Edit stream info';
+
+  @override
+  String get modToolsStreamInfoCaption => 'Title, category, and tags';
+
+  @override
+  String get modToolsStreamInfoSaved => 'Stream info saved.';
+
+  @override
+  String get modToolsStreamTitleLabel => 'Title';
+
+  @override
+  String get modToolsTagInvalid =>
+      'Tags can only contain letters and numbers, up to 25 characters.';
+
+  @override
+  String get modToolsTagLabel => 'Add a tag';
+
+  @override
+  String modToolsTagLimit({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'A stream can have up to $count tags.',
+      one: 'A stream can have up to $count tag.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsTags => 'Tags';
+
+  @override
+  String get modToolsTermLabel => 'Term or phrase';
+
+  @override
+  String get modToolsTermTemporary => 'Temporary';
+
+  @override
+  String get modToolsTitle => 'Mod tools';
+
+  @override
+  String get modToolsUnbanCaption => 'Banned users asking to come back.';
+
+  @override
+  String modToolsUnbanDialogMessage({
+    required String decision,
+    required String name,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(decision, {
+      'approved': '$name will be unbanned. You can add a note for them.',
+      'denied': '$name stays banned. You can add a note for them.',
+      'other': 'You can add a note for $name.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String modToolsUnbanDialogTitle({required String decision}) {
+    String _temp0 = intl.Intl.selectLogic(decision, {
+      'approved': 'Approve the request?',
+      'denied': 'Deny the request?',
+      'other': 'Answer the request?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsUnbanEmpty => 'No unban requests';
+
+  @override
+  String get modToolsUnbanNoteLabel => 'Note (optional)';
+
+  @override
+  String get modToolsUnbanRequests => 'Unban requests';
+
+  @override
+  String modToolsUnbanResolved({
+    required String decision,
+    required String name,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(decision, {
+      'approved': 'Request from $name approved.',
+      'denied': 'Request from $name denied.',
+      'other': 'Request from $name answered.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsUnmonitor => 'Stop monitoring';
+
+  @override
+  String get modToolsUnrestrict => 'Lift restriction';
+
+  @override
+  String get modToolsUserActionsTitle => 'Mod actions';
+
+  @override
+  String get modToolsUserLabel => 'Username';
+
+  @override
+  String modToolsUserPill({required String pill}) {
+    String _temp0 = intl.Intl.selectLogic(pill, {
+      'banned': 'Banned',
+      'timedOut': 'Timed out',
+      'warned': 'Warned',
+      'monitored': 'Monitored',
+      'restricted': 'Restricted',
+      'other': 'Flagged',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String modToolsVipCount({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count VIPs',
+      one: '$count VIP',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get modToolsVips => 'VIPs';
+
+  @override
+  String modToolsVotes({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString votes',
+      one: '$countString vote',
+    );
+    return '$_temp0';
+  }
 
   @override
   String chatModBanned({required String name}) {
@@ -5011,6 +6712,79 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String chatServerNotice({required String notice}) {
+    String _temp0 = intl.Intl.selectLogic(notice, {
+      'rateLimit':
+          'Couldn’t send your message. You’re sending messages too quickly.',
+      'duplicate':
+          'Couldn’t send your message. It’s the same as one you sent less than 30 seconds ago.',
+      'subsOnly':
+          'Couldn’t send your message. This chat is in subscribers-only mode: subscribe to the channel to chat.',
+      'emoteOnly':
+          'Couldn’t send your message. This chat is in emote-only mode.',
+      'uniqueChat':
+          'Couldn’t send your message. This chat is in unique chat mode, and your message isn’t original.',
+      'followRequired':
+          'Couldn’t send your message. This chat is in followers-only mode: follow the channel to chat.',
+      'followedTooRecently':
+          'Couldn’t send your message. You haven’t followed this channel long enough to chat yet.',
+      'verifiedEmail':
+          'Couldn’t send your message. This channel requires a verified email address: verify yours in your Twitch security settings.',
+      'verifiedPhone':
+          'Couldn’t send your message. This channel requires a verified phone number: verify yours in your Twitch security settings.',
+      'emailAliasBanned':
+          'Couldn’t send your message. Your email address is banned from this channel.',
+      'phoneAliasBanned':
+          'Couldn’t send your message. Your phone number is banned from this channel.',
+      'channelSuspended': 'This channel doesn’t exist or is suspended.',
+      'accountSuspended':
+          'Couldn’t send your message. Your account is suspended.',
+      'channelBlocked':
+          'Couldn’t send your message. Your account isn’t in good standing in this channel.',
+      'userRestricted':
+          'Couldn’t send your message. Your account can’t send chat messages for now. Learn more at appeals.twitch.tv.',
+      'channelRestricted':
+          'Couldn’t send your message. This channel can’t receive chat messages for now.',
+      'invalidReply':
+          'Couldn’t send your reply. That message can’t be replied to.',
+      'unexpected': 'Couldn’t send your message. Try again.',
+      'badCharacters':
+          'Couldn’t send your message. It contains too many characters Twitch can’t process.',
+      'rejectedBySettings':
+          'Couldn’t send your message. It conflicts with the channel’s moderation settings.',
+      'tooManyChats':
+          'Too many chats are open at once. Leave one to join this one.',
+      'warned':
+          'Couldn’t send your message. A moderator warned you: acknowledge the warning on twitch.tv to chat again.',
+      'banned': 'You’re permanently banned from this chat.',
+      'followersOnNow': 'This chat is now in followers-only mode.',
+      'noPermission': 'You don’t have permission to do that.',
+      'other': '',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatServerNoticeTimedOut({required String wait}) {
+    return 'You’re timed out: you can chat again in $wait.';
+  }
+
+  @override
+  String chatServerNoticeSlowMode({required String wait}) {
+    return 'Couldn’t send your message. This chat is in slow mode: you can chat again in $wait.';
+  }
+
+  @override
+  String chatServerNoticeUnknownCommand({required String command}) {
+    return 'Unknown command: $command.';
+  }
+
+  @override
+  String chatNoticeOwnMessageDeleted({required String message}) {
+    return 'Your message was deleted: “$message”.';
+  }
+
+  @override
   String get chatRestrictionBanned => 'Permanently banned';
 
   @override
@@ -5038,6 +6812,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String chatRestrictionFollowersFor({required String duration}) {
     return 'Followers-only · $duration';
+  }
+
+  @override
+  String chatRestrictionAccount({required String reason}) {
+    String _temp0 = intl.Intl.selectLogic(reason, {
+      'verifiedEmail': 'Verified email required',
+      'verifiedPhone': 'Verified phone required',
+      'emailAliasBanned': 'Email banned here',
+      'phoneAliasBanned': 'Phone banned here',
+      'accountRestricted': 'Account restricted',
+      'channelRestricted': 'Chat suspended here',
+      'followRequired': 'Follow to chat',
+      'warned': 'Warning received',
+      'other': '',
+    });
+    return '$_temp0';
   }
 
   @override
@@ -5098,6 +6888,61 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String chatBadgeExplainer({required String kind}) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'broadcaster': 'Streams on this channel.',
+      'moderator': 'Moderates this channel’s chat.',
+      'leadModerator': 'Leads the moderators of this channel.',
+      'vip': 'Named a VIP by this channel.',
+      'subscriber':
+          'Subscribes to this channel; the badge changes with the length of the subscription.',
+      'founder': 'Among the first subscribers to this channel.',
+      'bits': 'Has sent Bits in this channel; the badge shows the total.',
+      'bitsLeader': 'Among the top Bits senders in this channel.',
+      'subGifter': 'Has gifted subs in this channel; the badge shows how many.',
+      'subGiftLeader': 'Among the top sub gifters in this channel.',
+      'partner': 'A Twitch Partner.',
+      'staff': 'Works at Twitch.',
+      'premium': 'Has Prime Gaming.',
+      'turbo': 'Has Twitch Turbo.',
+      'artist': 'Makes art for this channel.',
+      'noAudio': 'Watches without sound.',
+      'noVideo': 'Listens without the video.',
+      'predictions':
+          'Took part in the current prediction; the badge shows the outcome picked.',
+      'hypeTrain': 'Took part in a Hype Train on this channel.',
+      'other': '',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatBadgeExplainerElsewhere({
+    required String kind,
+    required String channel,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'broadcaster': 'Streams on $channel.',
+      'moderator': 'Moderates $channel’s chat.',
+      'leadModerator': 'Leads the moderators of $channel.',
+      'vip': 'Named a VIP by $channel.',
+      'subscriber':
+          'Subscribes to $channel; the badge changes with the length of the subscription.',
+      'founder': 'Among the first subscribers to $channel.',
+      'bits': 'Has sent Bits on $channel; the badge shows the total.',
+      'bitsLeader': 'Among the top Bits senders on $channel.',
+      'subGifter': 'Has gifted subs on $channel; the badge shows how many.',
+      'subGiftLeader': 'Among the top sub gifters on $channel.',
+      'artist': 'Makes art for $channel.',
+      'predictions':
+          'Took part in $channel’s current prediction; the badge shows the outcome picked.',
+      'hypeTrain': 'Took part in a Hype Train on $channel.',
+      'other': '',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get chatCopyName => 'Copy name';
 
   @override
@@ -5122,10 +6967,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatDeleteMessage => 'Delete message';
 
   @override
+  String get chatPinMessage => 'Pin message';
+
+  @override
+  String get chatUnpinMessage => 'Unpin';
+
+  @override
+  String chatModPinChanged({required String state}) {
+    String _temp0 = intl.Intl.selectLogic(state, {
+      'pinned': 'Message pinned for 20 minutes.',
+      'other': 'Message unpinned.',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get chatFirstMessage => 'First message';
 
   @override
   String get chatHighlightedMessage => 'Highlighted message';
+
+  @override
+  String chatCheeredIn({required String channel}) {
+    return 'Cheered in $channel';
+  }
+
+  @override
+  String get chatSubsOnlyRedemption =>
+      'Sent with channel points in subscribers-only chat';
+
+  @override
+  String get chatAnimatedMessage => 'Animated message';
 
   @override
   String get chatMessageDeleted => 'Message deleted';
@@ -5250,6 +7122,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatDetailsOpensTwitch => 'Opens twitch.tv';
 
   @override
+  String get chatDetailsPreferences => 'Preferences';
+
+  @override
+  String get chatDetailsHideOffensive => 'Hide offensive language';
+
+  @override
   String get chatDetailsGiftSub => 'Gift a sub';
 
   @override
@@ -5338,6 +7216,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String chatModeExplainer({required String mode}) {
+    String _temp0 = intl.Intl.selectLogic(mode, {
+      'emoteOnly': 'Messages can only contain emotes.',
+      'followersNow': 'Only followers can chat.',
+      'followers':
+          'Only followers can chat, once they’ve followed for the time shown.',
+      'slow': 'Everyone must wait the time shown between messages.',
+      'subscribers': 'Only subscribers can chat.',
+      'uniqueChat':
+          'Each message must be unique: repeated messages are refused.',
+      'other': '',
+    });
+    return '$_temp0';
+  }
+
+  @override
   String get chatChattersFilter => 'Filter chatters';
 
   @override
@@ -5362,10 +7256,68 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatChattersNoMatch => 'No matching chatters';
 
   @override
+  String get gifTab => 'GIFs';
+
+  @override
+  String get gifSearchHint => 'Search GIPHY';
+
+  @override
+  String get gifPoweredBy => 'Powered by GIPHY';
+
+  @override
+  String get gifSendTitle => 'Send this GIF?';
+
+  @override
+  String get gifSendDisclosure =>
+      'Everyone in this chat will see it. You’re responsible for the GIFs you send, so follow Twitch’s community guidelines.';
+
+  @override
+  String get gifSend => 'Send';
+
+  @override
+  String gifSendResult({required String status, required int seconds}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      seconds,
+      locale: localeName,
+      other: 'You can send another GIF in $seconds seconds.',
+      one: 'You can send another GIF in 1 second.',
+    );
+    String _temp1 = intl.Intl.selectLogic(status, {
+      'cooldown': '$_temp0',
+      'refused': 'Twitch declined this GIF.',
+      'integrityRefused':
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
+      'signedOut': 'Log in again to send GIFs from ONSET.',
+      'other': 'Couldn’t send the GIF. Try again.',
+    });
+    return '$_temp1';
+  }
+
+  @override
+  String get gifUnavailable => 'GIFs aren’t available in this chat.';
+
+  @override
+  String get gifSubscribersOnly =>
+      'You can’t send GIFs in this chat yet. On this channel, GIFs are a subscriber benefit.';
+
+  @override
+  String get gifLoadFailed => 'Couldn’t load GIFs. Try again in a moment.';
+
+  @override
+  String get gifNoResults => 'No GIFs found. Try another search.';
+
+  @override
   String get emoteMenuRecent => 'Recent';
 
   @override
   String get emoteMenuClearRecent => 'Clear recent emotes';
+
+  @override
+  String get chatAnimatedEmotesCallout =>
+      'Animated emotes can be turned off in Settings › Chat.';
+
+  @override
+  String get chatAnimatedEmotesCalloutShow => 'Show me';
 
   @override
   String get emoteMenuRecentCleared => 'Recent emotes cleared';
@@ -5377,6 +7329,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String emoteMenuLocked({required String name}) {
     return '$name, locked';
   }
+
+  @override
+  String emoteMenuAnimated({required String name}) {
+    return '$name, animated emote';
+  }
+
+  @override
+  String get emoteMenuRemoveRecent => 'Remove from recent emotes';
+
+  @override
+  String emoteMenuFollowerInfo({required String channel}) {
+    return 'Follower emotes can only be used in $channel’s chat.';
+  }
+
+  @override
+  String get emoteLimitedTime => 'Limited-time emote';
 
   @override
   String get emoteMenuChannel => 'Channel';
@@ -5630,8 +7598,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Twitch counts streaks. Watching in this app may not count toward them.';
 
   @override
+  String get streakHelpTitle => 'Where’s my streak?';
+
+  @override
+  String get streakHelpBody =>
+      'Twitch counts the live streams you watch in a row on this channel. A streak shows up here once Twitch has counted it, which can take a few minutes after a stream starts. If you miss a stream, the streak is suspended until the next one, and watching that one live saves it.';
+
+  @override
   String get pointsBonusBlocked =>
-      'Twitch’s anti-bot check blocks collecting the bonus here. Collect it on twitch.tv and your balance updates.';
+      'Twitch’s anti-bot check refused the bonus. Connect a Twitch session in Settings › Account, then reopen the channel.';
 
   @override
   String get pointsCollectBonus => 'Collect bonus';
@@ -5725,7 +7700,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.selectLogic(status, {
       'success': 'Done.',
       'integrityRefused':
-          'Twitch’s anti-bot check refused this. ONSET can’t pass it, so try on twitch.tv.',
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
       'notAuthenticated':
           'Twitch rejected the login. Log in again to spend points.',
       'network': 'Couldn’t reach Twitch. Try again.',
@@ -5860,6 +7835,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'bttvShared': 'BetterTTV shared emote',
       'sevenTVGlobal': '7TV global emote',
       'sevenTVChannel': '7TV channel emote',
+      'sevenTVPersonal': '7TV personal emote',
+      'bttvPersonal': 'BetterTTV personal emote',
       'other': '',
     });
     return '$_temp0';
@@ -6066,7 +8043,127 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeSubMultiMonth({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'They paid for $count months in advance.',
+      one: 'They paid for $count month in advance.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String noticeGiftRedeemed({
+    required int month,
+    required int total,
+    required String gifter,
+  }) {
+    return 'Month $month of a $total-month gift sub from $gifter.';
+  }
+
+  @override
+  String noticeGiftRedeemedAnonymous({required int month, required int total}) {
+    return 'Month $month of a $total-month gift sub from an anonymous gifter.';
+  }
+
+  @override
+  String noticeGiftPaidUpgrade({required String name, required String gifter}) {
+    return '$name is continuing the gift sub they got from $gifter!';
+  }
+
+  @override
+  String noticeGiftPaidUpgradeAnonymous({required String name}) {
+    return '$name is continuing the gift sub they got from an anonymous gifter!';
+  }
+
+  @override
+  String noticePayForward({
+    required String name,
+    required String gifter,
+    required String recipient,
+  }) {
+    return '$name is paying forward the gift sub they got from $gifter to $recipient!';
+  }
+
+  @override
+  String noticePayForwardCommunity({
+    required String name,
+    required String gifter,
+  }) {
+    return '$name is paying forward the gift sub they got from $gifter to the community!';
+  }
+
+  @override
+  String noticeSponsorBonus({required String sponsor, required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$sponsor added $count bonus gift subs!',
+      one: '$sponsor added $count bonus gift sub!',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String noticeRewardGift({required String name, required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Thanks to $name, $count other viewers get a reward!',
+      one: 'Thanks to $name, $count other viewer gets a reward!',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String noticeWatchStreak({required String name, required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$name reached a $count-stream Watch Streak!',
+      one: '$name reached a $count-stream Watch Streak!',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String noticeWatchStreakPoints({required int points}) {
+    final intl.NumberFormat pointsNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String pointsString = pointsNumberFormat.format(points);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      points,
+      locale: localeName,
+      other: 'They earned $pointsString channel points.',
+      one: 'They earned $pointsString channel point.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String noticeCharity({
+    required String name,
+    required String amount,
+    required String charity,
+  }) {
+    return '$name donated $amount to $charity!';
+  }
+
+  @override
   String get vodCopyLinkAtTime => 'Copy link at current time';
+
+  @override
+  String get vodGoToTime => 'Go to time';
+
+  @override
+  String vodGoToTimeInvalid({required String end}) {
+    return 'Enter a time between 0:00 and $end.';
+  }
+
+  @override
+  String get vodGoToTimeGo => 'Go';
 
   @override
   String get vodKindArchive => 'Past broadcast';
@@ -6295,4 +8392,2328 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get authLogIn => 'Log in';
+
+  @override
+  String get whispersNew => 'New whisper';
+
+  @override
+  String get whispersNewSearch => 'Search for someone';
+
+  @override
+  String whispersNewNoMatch({required String query}) {
+    return 'No one matches “$query”.';
+  }
+
+  @override
+  String get whispersNewFailed =>
+      'Couldn’t search. Check your connection and try again.';
+
+  @override
+  String get whisperMore => 'Conversation options';
+
+  @override
+  String get whisperMute => 'Mute notifications';
+
+  @override
+  String get whisperUnmute => 'Unmute notifications';
+
+  @override
+  String get whisperMuted => 'Notifications muted';
+
+  @override
+  String get whisperArchive => 'Archive';
+
+  @override
+  String get whisperUnarchive => 'Unarchive';
+
+  @override
+  String whispersArchived({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Archived conversations ($count)',
+      one: 'Archived conversation ($count)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get whisperHide => 'Hide conversation';
+
+  @override
+  String get whisperHideConfirmTitle => 'Hide this conversation?';
+
+  @override
+  String whisperHideConfirmMessage({required String name}) {
+    return 'Your whispers with $name will be removed from this app. A new whisper will start a new conversation.';
+  }
+
+  @override
+  String get whisperHideConfirm => 'Hide';
+
+  @override
+  String get blockReasonTitle => 'Reason (optional)';
+
+  @override
+  String get blockReasonHarassment => 'Harassment';
+
+  @override
+  String get blockReasonSpam => 'Spam';
+
+  @override
+  String get blockReasonOther => 'Other';
+
+  @override
+  String goLiveBellLevelTitle({required String name}) {
+    return 'Live notifications for $name';
+  }
+
+  @override
+  String get goLiveBellAll => 'All streams';
+
+  @override
+  String get goLiveBellNone => 'None';
+
+  @override
+  String get settingsPageNotInterested => 'Not interested';
+
+  @override
+  String get editProfileTitle => 'Edit profile';
+
+  @override
+  String editProfileRefused({required String code}) {
+    String _temp0 = intl.Intl.selectLogic(code, {
+      'DISPLAY_NAME_CHANGE_AGAIN':
+          'You can’t change your display name again yet.',
+      'DISPLAY_NAME_NOT_AVAILABLE': 'This display name is unavailable.',
+      'DISPLAY_NAME_ONLY_CAP':
+          'Your display name can only differ from your username in capitalization.',
+      'DISPLAY_NAME_TOO_LONG': 'This display name is too long.',
+      'DISPLAY_NAME_TOO_SHORT': 'This display name is too short.',
+      'INVALID_CHARS_IN_DISPLAY_NAME':
+          'This display name has characters Twitch doesn’t allow.',
+      'DESCRIPTION_FAILED_MODERATION': 'This bio didn’t pass moderation.',
+      'DESCRIPTION_TOO_LONG': 'This bio is too long.',
+      'LOGIN_CHANGE_COOLDOWN': 'You can’t change your username again yet.',
+      'LOGIN_CHANGE_EMAIL_VERIFIED':
+          'Verify your email on twitch.tv to change your username.',
+      'LOGIN_CONTAINS_INVALID_CHARACTERS':
+          'This username has characters Twitch doesn’t allow.',
+      'LOGIN_TOO_LONG': 'This username is too long.',
+      'LOGIN_TOO_SHORT': 'This username is too short.',
+      'LOGIN_UNAVAILABLE': 'This username is unavailable.',
+      'FAILED_TITLE_MODERATION': 'This title didn’t pass moderation.',
+      'INVALID_URL': 'Twitch doesn’t accept this link.',
+      'TITLE_TOO_LONG': 'This title is too long.',
+      'TOO_MANY': 'You already have the most social links Twitch allows.',
+      'NOT_FOUND': 'This social link no longer exists.',
+      'REAUTH_NEEDED': 'Log in again on twitch.tv to make this change.',
+      'REQUESTS_THROTTLED': 'Too many changes. Try again later.',
+      'TOO_MANY_REQUESTS': 'Too many changes. Try again later.',
+      'other': 'Twitch refused this change.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get editProfileAbout => 'Profile';
+
+  @override
+  String get editProfileDisplayName => 'Display name';
+
+  @override
+  String editProfileDisplayNameHelp({required String login}) {
+    return 'Your display name can differ from $login in capitalization. Some names in non-Latin characters can’t be changed again for 60 days.';
+  }
+
+  @override
+  String get editProfileDisplayNameSaved => 'Display name updated';
+
+  @override
+  String get editProfileUsername => 'Username';
+
+  @override
+  String get editProfileUsernameHelp =>
+      'Your username is your channel’s address. You can change it once every 60 days.';
+
+  @override
+  String get editProfileUsernameRules =>
+      'Use 3 to 25 letters, numbers or underscores, not starting with an underscore.';
+
+  @override
+  String get editProfileUsernameCheck => 'Check availability';
+
+  @override
+  String get editProfileUsernameAvailable => 'This username is available.';
+
+  @override
+  String get editProfileUsernameTaken => 'This username is unavailable.';
+
+  @override
+  String get editProfileUsernameUnknown =>
+      'Couldn’t check this username. Twitch will check it when you change it.';
+
+  @override
+  String get editProfileContinue => 'Continue';
+
+  @override
+  String editProfileUsernameConfirmTitle({required String login}) {
+    return 'Change your username to $login?';
+  }
+
+  @override
+  String get editProfileUsernameConfirmBody =>
+      'Your channel’s address changes at once, and you can’t change your username again for 60 days.';
+
+  @override
+  String get editProfileUsernameChange => 'Change username';
+
+  @override
+  String editProfileUsernameSaved({required String login}) {
+    return 'You’re now $login.';
+  }
+
+  @override
+  String get editProfileUsernameNotYet =>
+      'You changed your username recently. You can’t change it again yet.';
+
+  @override
+  String editProfileUsernameNotUntil({required String date}) {
+    return 'You changed your username recently. You can change it again on $date.';
+  }
+
+  @override
+  String get editProfileBio => 'Bio';
+
+  @override
+  String get editProfileBioEmpty => 'No bio yet';
+
+  @override
+  String get editProfileBioSaved => 'Bio updated';
+
+  @override
+  String get editProfileLinks => 'Social links';
+
+  @override
+  String get editProfileLinkAdd => 'Add a social link';
+
+  @override
+  String get editProfileLinkEdit => 'Edit the social link';
+
+  @override
+  String get editProfileLinkTitle => 'Title';
+
+  @override
+  String get editProfileLinkUrl => 'Link';
+
+  @override
+  String get editProfileLinkSaved => 'Social links updated';
+
+  @override
+  String get editProfileLinkDelete => 'Delete';
+
+  @override
+  String editProfileLinkDeleteTitle({required String title}) {
+    return 'Delete $title?';
+  }
+
+  @override
+  String get editProfileLinkDeleteBody =>
+      'It will no longer show on your channel.';
+
+  @override
+  String get editProfileLinkDeleted => 'Social link deleted';
+
+  @override
+  String get editProfileLinksFull =>
+      'You have 5 social links, the most Twitch allows.';
+
+  @override
+  String get editProfileLinksUnavailable => 'Couldn’t load your social links.';
+
+  @override
+  String get editProfileUnavailable =>
+      'Couldn’t load your profile from Twitch. You can still edit it on twitch.tv.';
+
+  @override
+  String get editProfileOnTwitch => 'Edit on twitch.tv';
+
+  @override
+  String get editProfileSave => 'Save';
+
+  @override
+  String get editProfileFailed => 'Couldn’t save this change.';
+
+  @override
+  String get editProfileIntegrity =>
+      'Twitch refused this change from the app. Make it on twitch.tv instead.';
+
+  @override
+  String get editProfileSignedOut => 'Log in again to edit your profile.';
+
+  @override
+  String notInterestedCount({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hidden channels',
+      one: '$count hidden channel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get notInterestedEmpty => 'No hidden channels';
+
+  @override
+  String get notInterestedNote =>
+      'Channels you mark “Not interested” in Live stay out of it until you show them again here.';
+
+  @override
+  String get notInterestedRestore => 'Show again';
+
+  @override
+  String notInterestedRestoreName({required String name}) {
+    return 'Show $name again';
+  }
+
+  @override
+  String get searchSuggestions => 'Suggestions';
+
+  @override
+  String get profileTrailer => 'Trailer';
+
+  @override
+  String profileTrailerOpen({required String title}) {
+    return 'Play trailer: $title';
+  }
+
+  @override
+  String get profileTeams => 'Teams';
+
+  @override
+  String teamMembersCount({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString members',
+      one: '$countString member',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get teamLiveNow => 'Live now';
+
+  @override
+  String get teamMembers => 'Members';
+
+  @override
+  String get teamFailed => 'Couldn’t load this team.';
+
+  @override
+  String scheduleVacation({required String start, required String end}) {
+    return 'On a break from $start to $end. The schedule resumes after that.';
+  }
+
+  @override
+  String get scheduleWeekly => 'Weekly';
+
+  @override
+  String get scheduleRepeatsWeekly => 'Repeats every week';
+
+  @override
+  String get scheduleShareSlot => 'Share this stream';
+
+  @override
+  String get settingsClipDiscovery => 'Channel clips';
+
+  @override
+  String get clipDiscoveryAll => 'All clips';
+
+  @override
+  String get clipDiscoveryFeatured => 'Featured only';
+
+  @override
+  String get settingsHideViewerCount => 'Hide viewer counts';
+
+  @override
+  String get settingsStreamPreviews => 'Stream previews';
+
+  @override
+  String get settingsStreamPreviewsDetail =>
+      'Plays the channel on screen in Live before you open it.';
+
+  @override
+  String get settingsMutePreviews => 'Start previews muted';
+
+  @override
+  String get settingsDataSaver => 'Data saver';
+
+  @override
+  String get settingsDataSaverDetail =>
+      'On mobile data, live streams start at 480p at most and previews don’t play. You can still pick another quality.';
+
+  @override
+  String get settingsAlertsOverLandscapeVideo =>
+      'Alerts over the video in landscape';
+
+  @override
+  String get settingsAlertsOverLandscapeVideoDetail =>
+      'When off, landscape shows a line in chat instead, so nothing covers the stream.';
+
+  @override
+  String get followedSortRecommended => 'Recommended';
+
+  @override
+  String followedVideosNew({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count new videos',
+      one: '$count new video',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get followedBrowseChannels => 'Browse channels';
+
+  @override
+  String get shareTitle => 'Share';
+
+  @override
+  String get shareSendToChat => 'Send in chat';
+
+  @override
+  String shareSendToChannelChat({required String name}) {
+    return 'Send in $name’s chat';
+  }
+
+  @override
+  String get shareSendAsWhisper => 'Send as a whisper';
+
+  @override
+  String get shareOther => 'More options…';
+
+  @override
+  String shareSentToChat({required String name}) {
+    return 'Link sent in $name’s chat.';
+  }
+
+  @override
+  String get shareChatLogInAgain =>
+      'Log in again to send links in chat from here.';
+
+  @override
+  String get shareChatFailed => 'Couldn’t send the link in chat.';
+
+  @override
+  String shareWhisperSent({required String name}) {
+    return 'Link whispered to $name.';
+  }
+
+  @override
+  String get newFeaturePill => 'New';
+
+  @override
+  String get pointsIntroTitle => 'Channel points';
+
+  @override
+  String get pointsIntroBody =>
+      'Each channel has its own points. You earn them by watching, and spend them on that channel’s rewards and predictions.';
+
+  @override
+  String get pointsIntroGotIt => 'Got it';
+
+  @override
+  String get pointsHowToEarn => 'How to earn points';
+
+  @override
+  String get pointsEarnWatch =>
+      'Watch the stream: points add up every few minutes while it’s live.';
+
+  @override
+  String get pointsEarnBonus => 'Collect the bonus when it shows up in chat.';
+
+  @override
+  String get pointsEarnStreak =>
+      'Keep a watch streak by coming back stream after stream.';
+
+  @override
+  String get pointsEarnFollow => 'Follow the channel.';
+
+  @override
+  String get pointsEarnRaid => 'Join a raid the channel starts.';
+
+  @override
+  String get pointsEarnSubscriber =>
+      'Subscribers earn more for everything above.';
+
+  @override
+  String get pointsEarnNote =>
+      'Each channel sets its own amounts. Watching in this app may not count everywhere it would on Twitch.';
+
+  @override
+  String get settingsReplayPointsIntro => 'Show the channel points intro again';
+
+  @override
+  String get settingsReplayPointsIntroDetail =>
+      'It shows the next time you open a channel’s points.';
+
+  @override
+  String get settingsPointsIntroReset => 'The intro will show again.';
+
+  @override
+  String get feedbackPromptTitle => 'Enjoying ONSET?';
+
+  @override
+  String get feedbackPromptMessage =>
+      'Tell us what works and what doesn’t. Feedback goes to the project’s GitHub page, where you can report a bug or suggest an idea.';
+
+  @override
+  String get feedbackPromptSend => 'Send feedback';
+
+  @override
+  String get feedbackPromptLater => 'Later';
+
+  @override
+  String get feedbackPromptNever => 'Don’t ask again';
+
+  @override
+  String get settingsSendFeedback => 'Send feedback';
+
+  @override
+  String get settingsTwitchHelp => 'Twitch help and support';
+
+  @override
+  String get settingsTwitchProfile => 'Edit profile';
+
+  @override
+  String get settingsTwitchProfileDetail =>
+      'Display name, bio, picture — on twitch.tv';
+
+  @override
+  String get settingsTwitchNotifications => 'Email and notifications';
+
+  @override
+  String get settingsTwitchNotificationsDetail =>
+      'What Twitch emails and notifies you about — on twitch.tv';
+
+  @override
+  String get settingsTwitchFamilyCenter => 'Family Center';
+
+  @override
+  String get settingsTwitchFamilyCenterDetail =>
+      'Parental supervision tools — on twitch.tv';
+
+  @override
+  String get settingsTwitchSubscriptions => 'My subscriptions';
+
+  @override
+  String get settingsTwitchSubscriptionsDetail =>
+      'Manage your subscriptions — on twitch.tv';
+
+  @override
+  String get settingsTwitchDrops => 'Drops inventory';
+
+  @override
+  String get settingsTwitchDropsDetail =>
+      'Rewards earned by watching — on twitch.tv';
+
+  @override
+  String get settingsTwitchTurbo => 'Twitch Turbo';
+
+  @override
+  String get settingsTwitchTurboDetail => 'Ad-free viewing — on twitch.tv';
+
+  @override
+  String get settingsTwitchPrime => 'Prime Gaming';
+
+  @override
+  String get settingsTwitchPrimeDetail =>
+      'Your free monthly subscription — on twitch.tv';
+
+  @override
+  String get settingsTwitchRecap => 'Year recap';
+
+  @override
+  String get settingsTwitchRecapDetail => 'Your year on Twitch — on twitch.tv';
+
+  @override
+  String get settingsTwitchSignup => 'Create another account';
+
+  @override
+  String get settingsTwitchSignupDetail =>
+      'A new Twitch account — on twitch.tv';
+
+  @override
+  String get settingsTwitchDeleteAccount => 'Disable or delete account';
+
+  @override
+  String get settingsTwitchDeleteAccountDetail =>
+      'Close your Twitch account — on twitch.tv';
+
+  @override
+  String get reportOnTwitch => 'Report';
+
+  @override
+  String get chatReportMessage => 'Report message';
+
+  @override
+  String get chatReportEmote => 'Report emote';
+
+  @override
+  String get clipReport => 'Report';
+
+  @override
+  String get modToolsModView => 'Mod View';
+
+  @override
+  String get clipFromPastBroadcast => 'From a past broadcast';
+
+  @override
+  String streamCheckBackSoon({required String name}) {
+    return '$name is offline. Check back soon!';
+  }
+
+  @override
+  String get streamCheckBackSoonGeneric =>
+      'This channel is offline. Check back soon!';
+
+  @override
+  String get streamOfflineLoadFailed => 'Couldn’t load this channel.';
+
+  @override
+  String get goalKindSubs => 'Sub goal';
+
+  @override
+  String get goalKindSubPoints => 'Sub points goal';
+
+  @override
+  String get goalKindNewSubs => 'New sub goal';
+
+  @override
+  String get goalKindNewSubPoints => 'New sub points goal';
+
+  @override
+  String get goalKindFollowers => 'Follower goal';
+
+  @override
+  String get goalKindOther => 'Goal';
+
+  @override
+  String goalOrdinal({required int index, required int count}) {
+    return '$index/$count';
+  }
+
+  @override
+  String goalProgress({required int current, required int target}) {
+    final intl.NumberFormat currentNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String currentString = currentNumberFormat.format(current);
+    final intl.NumberFormat targetNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String targetString = targetNumberFormat.format(target);
+
+    return '$currentString of $targetString';
+  }
+
+  @override
+  String get goalReachedTitle => 'Goal reached';
+
+  @override
+  String get goalReachedBody =>
+      'The channel reached this goal. Thanks to everyone who chipped in!';
+
+  @override
+  String vodSeekValueChapter({required String value, required String chapter}) {
+    return '$value, $chapter';
+  }
+
+  @override
+  String searchLiveWithTag({required String tag}) {
+    return 'Live channels tagged $tag';
+  }
+
+  @override
+  String get chatGigantifiedEmote => 'Gigantified emote';
+
+  @override
+  String get profileTabCollections => 'Collections';
+
+  @override
+  String profileCollectionVideos({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count videos',
+      one: '$count video',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clipSortNewest => 'Newest';
+
+  @override
+  String get clipSortOldest => 'Oldest';
+
+  @override
+  String get clipPickDates => 'Pick dates';
+
+  @override
+  String clipDateRange({required String start, required String end}) {
+    return '$start – $end';
+  }
+
+  @override
+  String get clipFiltersReset => 'Reset filters';
+
+  @override
+  String get clipsNoneLastDay => 'No clips in the last 24 hours';
+
+  @override
+  String get clipsNoneLastWeek => 'No clips in the last 7 days';
+
+  @override
+  String get clipsNoneLastMonth => 'No clips in the last 30 days';
+
+  @override
+  String get clipsNoneAllTime => 'No clips yet';
+
+  @override
+  String clipsNoneInRange({required String start, required String end}) {
+    return 'No clips between $start and $end';
+  }
+
+  @override
+  String get clipDownload => 'Download';
+
+  @override
+  String get clipDownloadPreparing => 'Preparing the clip…';
+
+  @override
+  String get clipDownloadFailed => 'Couldn’t download this clip.';
+
+  @override
+  String get clipAutoLabel => 'Auto clip';
+
+  @override
+  String get clipWatchPortrait => 'Portrait version';
+
+  @override
+  String get clipComments => 'Comments';
+
+  @override
+  String get clipCommentsFailed => 'Couldn’t load the comments.';
+
+  @override
+  String get clipCommentsEmpty => 'No comments yet.';
+
+  @override
+  String get clipCommentsMore => 'More comments';
+
+  @override
+  String clipCommentReplies({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString replies',
+      one: '$countString reply',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clipCommentHearted => 'Liked by the channel';
+
+  @override
+  String get clipCommentCollapsed => 'Hidden by the community';
+
+  @override
+  String get clipCommentShow => 'Show';
+
+  @override
+  String clipCommentLikes({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString likes',
+      one: '$countString like',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clipCommentLikeFailed => 'Couldn’t update your like.';
+
+  @override
+  String get clipCommentHint => 'Add a comment…';
+
+  @override
+  String get clipCommentSend => 'Post';
+
+  @override
+  String get clipCommentPostFailed => 'Couldn’t post your comment.';
+
+  @override
+  String get clipCommentIntegrity =>
+      'Twitch refused this comment from the app. Post it on twitch.tv instead.';
+
+  @override
+  String get clipCommentSignedOut => 'Log in again to post comments.';
+
+  @override
+  String clipCommentRefused({required String code}) {
+    String _temp0 = intl.Intl.selectLogic(code, {
+      'BODY_TOO_LONG': 'This comment is too long.',
+      'CONTAINS_LINK': 'Comments can’t contain links.',
+      'FAILED_MODERATION': 'This comment didn’t pass moderation.',
+      'RATE_LIMITED': 'You’re commenting too fast. Try again in a moment.',
+      'COMMENTS_DISABLED': 'Comments are turned off for this clip.',
+      'COMMENTS_RESTRICTED': 'Comments on this clip are restricted.',
+      'NOT_ELIGIBLE': 'You can’t comment on this clip.',
+      'other': 'Twitch refused this comment.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get clipCommentSignInToPost => 'Log in to post comments.';
+
+  @override
+  String get clipCommentEligibilityUnknown =>
+      'Couldn’t check whether you can comment on this clip.';
+
+  @override
+  String get clipCommentsDisabled => 'Comments are turned off for this clip.';
+
+  @override
+  String get clipCommentFollowFirst =>
+      'Follow this channel to comment on its clips.';
+
+  @override
+  String clipCommentFollowLonger({required int minutes}) {
+    final intl.NumberFormat minutesNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String minutesString = minutesNumberFormat.format(minutes);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other:
+          'You need to follow this channel for at least $minutesString minutes to comment on its clips.',
+      one:
+          'You need to follow this channel for at least $minutesString minute to comment on its clips.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get clipCommentSubscribersOnly =>
+      'Only subscribers can comment on this clip.';
+
+  @override
+  String get clipCommentVerifyAccount =>
+      'Verify your email or phone number on twitch.tv to comment.';
+
+  @override
+  String get clipCommentNotAllowed => 'You can’t comment on this clip.';
+
+  @override
+  String get clipStoryPrevious => 'Previous clip';
+
+  @override
+  String get clipStoryNext => 'Next clip';
+
+  @override
+  String get myClipsTitle => 'My clips';
+
+  @override
+  String get myClipsOfMyChannel => 'My channel';
+
+  @override
+  String get myClipsMadeByMe => 'Clipped by me';
+
+  @override
+  String get myClipsSubtitle => 'Your channel’s clips and the ones you made';
+
+  @override
+  String get streamFilterLanguage => 'Language';
+
+  @override
+  String streamFilterFollowSetting({required String language}) {
+    return 'As in Settings ($language)';
+  }
+
+  @override
+  String get streamFilterClear => 'Clear filters';
+
+  @override
+  String get streamFilterLabel => 'Filters';
+
+  @override
+  String get streamFilterNoMatch => 'No live channels match these filters';
+
+  @override
+  String get searchRelatedLives => 'Related live channels';
+
+  @override
+  String get chatBubblesTitle => 'Event bubbles';
+
+  @override
+  String get chatBubblesDetail =>
+      'Draws the chat events you choose as rounded bubbles.';
+
+  @override
+  String get chatBubblesOff => 'Off';
+
+  @override
+  String chatBubblesCount({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count types',
+      one: '$count type',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatBubblesSubs => 'Subs';
+
+  @override
+  String get chatBubblesGifts => 'Gifted subs';
+
+  @override
+  String get chatBubblesRaids => 'Raids';
+
+  @override
+  String get chatBubblesAnnouncements => 'Announcements';
+
+  @override
+  String get chatBubblesOther => 'Other events';
+
+  @override
+  String get channelPrefsTitle => 'Channel preferences';
+
+  @override
+  String channelPrefsIntro({required String name}) {
+    return 'These choices apply to $name only.';
+  }
+
+  @override
+  String get channelPrefsNotifications => 'Notifications';
+
+  @override
+  String get channelPrefsBell => 'Live notifications';
+
+  @override
+  String channelPrefsBellDetail({required String name}) {
+    return 'Get a notification when $name goes live.';
+  }
+
+  @override
+  String get channelPrefsBellOff =>
+      'Turn on live notifications in Settings to use the bell.';
+
+  @override
+  String get channelPrefsBellLoggedOut => 'Log in to get live notifications.';
+
+  @override
+  String get channelPrefsChat => 'Chat';
+
+  @override
+  String get channelPrefsNotices => 'Show notices';
+
+  @override
+  String get channelPrefsNoticesDetail =>
+      'Subs, gifts, raids, and announcements in this chat.';
+
+  @override
+  String get channelPrefsNoticesOff =>
+      'Notices are turned off for every chat in Settings › Chat.';
+
+  @override
+  String get channelPrefsLists => 'Lists';
+
+  @override
+  String get channelPrefsPin => 'Pin to the top';
+
+  @override
+  String get channelPrefsPinDetail =>
+      'Shows this channel first in Following when it’s live.';
+
+  @override
+  String get channelPrefsHide => 'Hide from Browse';
+
+  @override
+  String get channelPrefsHideDetail =>
+      'Leaves this channel out of Browse, category, and tag lists. Following still shows it.';
+
+  @override
+  String get userActionsChannelPrefs => 'Channel preferences';
+
+  @override
+  String pointsBitsBalance({required String bits}) {
+    return 'Bits balance: $bits';
+  }
+
+  @override
+  String pointsGiftedHere({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count subs gifted here since you joined',
+      one: '$count sub gifted here since you joined',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get goalReachedDetails => 'Details';
+
+  @override
+  String get pollVoteSend => 'Vote';
+
+  @override
+  String pollVotedFor({required String choice}) {
+    return 'You voted for $choice';
+  }
+
+  @override
+  String viewerActionResult({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'done': 'Done.',
+      'refused': 'Twitch declined this.',
+      'integrityRefused':
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
+      'signedOut': 'Log in again to do this from ONSET.',
+      'other': 'Couldn’t reach Twitch. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get streakShareInChat => 'Share in chat';
+
+  @override
+  String get streakSharedInChat => 'Your watch streak was shared in chat.';
+
+  @override
+  String get chatWarningTitle => 'Acknowledge the warning?';
+
+  @override
+  String get chatWarningBody =>
+      'A moderator sent you a warning in this chat. Read it in chat, then acknowledge it to send messages again.';
+
+  @override
+  String get chatWarningAcknowledge => 'Acknowledge';
+
+  @override
+  String resubShareTitle({required int months}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      months,
+      locale: localeName,
+      other: 'Share your $months-month sub',
+      one: 'Share your $months-month sub',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get resubShareBody =>
+      'Twitch lets you announce it in this chat, with a message if you like.';
+
+  @override
+  String get resubShareDialogTitle => 'Share your sub in chat?';
+
+  @override
+  String get resubShareMessageHint => 'Message (optional)';
+
+  @override
+  String get resubShareSend => 'Share';
+
+  @override
+  String get resubSharedInChat => 'Your sub was shared in chat.';
+
+  @override
+  String streakRecovered({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Your watch streak is saved: $count streams in a row.',
+      one: 'Your watch streak is saved: $count stream in a row.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get streakExpired => 'Your watch streak in this channel has ended.';
+
+  @override
+  String get leaderboardsTitle => 'Leaderboards';
+
+  @override
+  String leaderboardsTab({required String kind}) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'cheers': 'Bits',
+      'gifts': 'Gift subs',
+      'other': 'Other',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String leaderboardsPeriod({required String period}) {
+    String _temp0 = intl.Intl.selectLogic(period, {
+      'day': 'Today',
+      'week': 'This week',
+      'month': 'This month',
+      'allTime': 'All time',
+      'other': 'Recent',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String leaderboardsBits({required int count, required String amount}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$amount Bits cheered',
+      one: '$amount Bit cheered',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String leaderboardsGifts({required int count, required String amount}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$amount subs gifted',
+      one: '$amount sub gifted',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String leaderboardsYourRank({required int rank}) {
+    return 'Your rank: $rank';
+  }
+
+  @override
+  String get leaderboardsEmpty => 'No one is on this leaderboard yet.';
+
+  @override
+  String get leaderboardsFailed => 'Couldn’t load the leaderboards.';
+
+  @override
+  String get shoutoutCardEyebrow => 'Shoutout';
+
+  @override
+  String get shoutoutCardRecent => 'Recent categories';
+
+  @override
+  String shoutoutCardNext({required String time}) {
+    return 'Next stream: $time';
+  }
+
+  @override
+  String get shoutoutCardFailed => 'Couldn’t load this channel’s details.';
+
+  @override
+  String get dropsCardTitle => 'Drops available';
+
+  @override
+  String dropsEndsOn({required String date}) {
+    return 'Ends $date';
+  }
+
+  @override
+  String dropsMinutesLeft({required int minutes}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other: '$minutes minutes left',
+      one: '$minutes minute left',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String dropsSubsProgress({required int current, required int total}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$current of $total subs',
+      one: '$current of $total sub',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get dropsClaim => 'Claim';
+
+  @override
+  String get dropsClaimed => 'Claimed';
+
+  @override
+  String get dropsLocked => 'Unlocks after the previous Drop';
+
+  @override
+  String get dropsSignInForProgress =>
+      'Log in to see your progress and claim rewards.';
+
+  @override
+  String get dropsProgressNote =>
+      'Twitch counts Drop progress from its own player, so watching in ONSET may not add to it. You can only earn progress in one channel at a time.';
+
+  @override
+  String get dropsLinkAccount => 'Link your game account';
+
+  @override
+  String dropClaimResult({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'claimed': 'Reward claimed.',
+      'alreadyClaimed': 'You already claimed this reward.',
+      'needsAccountLink': 'Link your game account first, then claim again.',
+      'expired': 'This Drop has expired.',
+      'limitReached': 'You’ve reached this reward’s limit.',
+      'integrityRefused':
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
+      'signedOut': 'Log in again to claim from ONSET.',
+      'refused': 'Twitch declined this claim.',
+      'other': 'Couldn’t reach Twitch. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String communityDropsWatch({required String channel, required int minutes}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      minutes,
+      locale: localeName,
+      other:
+          '$channel turned on Drops for the community! Watch for $minutes minutes to claim the reward.',
+      one:
+          '$channel turned on Drops for the community! Watch for $minutes minute to claim the reward.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String communityDropsSubs({required String channel, required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$channel turned on Drops for the community! Buy or gift $count subs while the channel is live to get the reward.',
+      one:
+          '$channel turned on Drops for the community! Buy or gift $count sub while the channel is live to get the reward.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String communityDropsTurbo({required String channel}) {
+    return '$channel turned on Drops for the community! Get Turbo to earn the rewards.';
+  }
+
+  @override
+  String communityDropsSeveral({required String channel}) {
+    return '$channel turned on Drops for the community! Watch the stream and buy subs to claim the rewards.';
+  }
+
+  @override
+  String get communityGoalsTitle => 'Community goals';
+
+  @override
+  String get communityGoalsEmpty => 'No community goal is running.';
+
+  @override
+  String get communityGoalsFailed => 'Couldn’t load the community goals.';
+
+  @override
+  String communityGoalRaised({required int percent}) {
+    return '$percent% raised';
+  }
+
+  @override
+  String communityGoalAmount({required String raised, required String needed}) {
+    return '$raised of $needed points';
+  }
+
+  @override
+  String get communityGoalEnded => 'Ended';
+
+  @override
+  String get communityGoalMaxReached => 'Max contribution per stream reached';
+
+  @override
+  String get communityGoalContribute => 'Contribute';
+
+  @override
+  String get communityGoalContributeTitle => 'Contribute to this goal';
+
+  @override
+  String communityGoalAmountHint({required String max}) {
+    return 'Points (up to $max)';
+  }
+
+  @override
+  String communityGoalMax({required String amount}) {
+    return 'Max $amount';
+  }
+
+  @override
+  String get communityGoalLogIn => 'Log in to contribute.';
+
+  @override
+  String goalContributionResult({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'contributed': 'Thank you! Your points went to the goal.',
+      'notEnoughPoints': 'You don’t have enough points for this.',
+      'maxPerStream':
+          'You’ve given the most allowed for this stream. Try again next stream.',
+      'notOpen': 'This goal isn’t taking points right now.',
+      'refused': 'Twitch declined this contribution.',
+      'integrityRefused':
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
+      'signedOut': 'Log in again to contribute from ONSET.',
+      'other': 'Couldn’t reach Twitch. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get communityTabTitle => 'Community';
+
+  @override
+  String get communityChallenges => 'Challenges';
+
+  @override
+  String get communityCreatorGoals => 'Goals';
+
+  @override
+  String get communityTopSupporters => 'Top supporters';
+
+  @override
+  String get communitySeeAll => 'See all';
+
+  @override
+  String get communityNothing => 'Nothing here right now.';
+
+  @override
+  String get communitySectionFailed => 'Couldn’t load this section.';
+
+  @override
+  String predictionTermsTitle({
+    required String outcome,
+    required String points,
+    required String pointsName,
+  }) {
+    return 'Predict “$outcome” with $points $pointsName?';
+  }
+
+  @override
+  String get predictionTermsBody =>
+      'You’ll get a temporary chat badge, and you won’t be able to change your pick. By continuing, you accept Twitch’s prediction terms.';
+
+  @override
+  String predictionSpectatorTitle({
+    required String outcome,
+    required String pointsName,
+  }) {
+    return 'Predict “$outcome” with 0 $pointsName?';
+  }
+
+  @override
+  String predictionSpectatorBody({required String pointsName}) {
+    return 'You’ll get a temporary chat badge, and you won’t be able to change your pick or win $pointsName from this prediction.';
+  }
+
+  @override
+  String predictionRegionNotice({
+    required String kind,
+    required String pointsName,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'category':
+          'Viewers in your region can only predict on this content without spending $pointsName.',
+      'other':
+          'Viewers in your region can only predict without spending $pointsName.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get predictionTermsLink => 'Prediction terms';
+
+  @override
+  String get predictionTermsAccept => 'Predict';
+
+  @override
+  String get predictionTermsDecline => 'Go back';
+
+  @override
+  String get predictionModeratorTitle => 'You’re taking part as a moderator';
+
+  @override
+  String predictionModeratorBody({
+    required String creator,
+    required String name,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(creator, {
+      'streamer':
+          'The streamer created this prediction. If you take part, you won’t be able to help choose the outcome.',
+      'self':
+          'You created this prediction. If you take part, you won’t be able to help choose the outcome.',
+      'unknown':
+          'This prediction was created by the channel’s team. If you take part, you won’t be able to help choose the outcome.',
+      'other':
+          '$name created this prediction. If you take part, you won’t be able to help choose the outcome.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get predictionModeratorAccept => 'Take part anyway';
+
+  @override
+  String predictionSpectatorDone({
+    required String outcome,
+    required String pointsName,
+  }) {
+    return 'You predicted “$outcome” with 0 $pointsName.';
+  }
+
+  @override
+  String predictionRefused({required String kind, required String reason}) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'mustAcceptTerms': 'Accept the prediction terms first.',
+      'regionLocked':
+          'Viewers in your region can’t spend points on predictions.',
+      'categoryLocked':
+          'Viewers in your region can’t spend points on predictions for this content.',
+      'manager': 'Streamers can’t predict on their own channel.',
+      'spectatorDuplicate': 'You’ve already made a prediction.',
+      'spectatorIneligible': 'You can’t predict with 0 points here.',
+      'notEnoughPoints': 'You don’t have enough points.',
+      'notActive': 'This prediction is closed.',
+      'maxPoints': 'That’s more than this prediction allows.',
+      'multipleOutcomes': 'You’ve already picked another outcome.',
+      'other': 'Twitch refused: $reason',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get predictionPointsFallback => 'channel points';
+
+  @override
+  String get weeklyRewardsTitle => 'Weekly rewards';
+
+  @override
+  String weeklyRewardsLevel({required int level}) {
+    return 'Level $level';
+  }
+
+  @override
+  String weeklyRewardsDays({required int required, required int visited}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      visited,
+      locale: localeName,
+      other: '$visited of $required days this week',
+      one: '$visited of $required days this week',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String weeklyRewardsStatus({required String status, required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Watch on $count more days this week to earn the next reward.',
+      one: 'Watch on 1 more day this week to earn the next reward.',
+    );
+    String _temp1 = intl.Intl.selectLogic(status, {
+      'earned':
+          'You’ve earned this week’s reward. Come back next week for more.',
+      'complete':
+          'Your badge is fully upgraded, and you’ve collected every reward.',
+      'other': '$_temp0',
+    });
+    return '$_temp1';
+  }
+
+  @override
+  String weeklyRewardsTier({
+    required int count,
+    required int level,
+    required String points,
+  }) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Level $level · $points points',
+      one: 'Level $level · $points point',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String weeklyRewardsEnds({required String date}) {
+    return 'Rewards level up every week. The event ends on $date.';
+  }
+
+  @override
+  String get momentCardTitle => 'A community moment just happened';
+
+  @override
+  String get momentCardBody => 'Claim it to add it to your moments badge.';
+
+  @override
+  String get momentClaim => 'Claim';
+
+  @override
+  String momentClaimResult({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'claimed':
+          'Moment claimed. It can take a few minutes to show on your moments badge.',
+      'alreadyClaimed': 'You already claimed this moment.',
+      'expired': 'This moment can’t be claimed anymore.',
+      'invalid': 'Twitch doesn’t know this moment.',
+      'integrityRefused':
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
+      'signedOut': 'Log in again to claim from ONSET.',
+      'other': 'Couldn’t claim this moment. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String momentChatLine({required String channel}) {
+    return 'A community moment just happened in $channel’s chat. Claim it from the channel points panel.';
+  }
+
+  @override
+  String emoteUnlockTitle({required String kind}) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'modified': 'Modify an emote',
+      'other': 'Choose an emote to unlock',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get emoteUnlockModifier => 'Pick an effect';
+
+  @override
+  String emoteUnlockConfirm({required int count, required String points}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Unlock for $points points',
+      one: 'Unlock for $points point',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get emoteUnlockEmpty => 'This channel has no emotes to unlock.';
+
+  @override
+  String get emoteUnlockFailed => 'Couldn’t load this channel’s emotes.';
+
+  @override
+  String get emoteUnlockDone => 'Emote unlocked. It’s in your emote menu.';
+
+  @override
+  String get hypeChestsTitle => 'Emote chests';
+
+  @override
+  String hypeChestsCollected({required int owned, required int total}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      owned,
+      locale: localeName,
+      other: '$owned of $total emotes collected',
+      one: '$owned of $total emotes collected',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String hypeChestsUnopened({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You have $count unopened chests.',
+      one: 'You have 1 unopened chest.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hypeChestsSeeCollection => 'See the collection';
+
+  @override
+  String hypeChestsTier({required String tier}) {
+    String _temp0 = intl.Intl.selectLogic(tier, {
+      'LEGENDARY': 'Legendary',
+      'EPIC': 'Epic',
+      'RARE': 'Rare',
+      'UNCOMMON': 'Uncommon',
+      'COMMON': 'Common',
+      'other': 'Other',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String hypeChestsOwned({required String name}) {
+    return '$name, collected';
+  }
+
+  @override
+  String hypeChestsMissing({required String name}) {
+    return '$name, not collected yet';
+  }
+
+  @override
+  String get pinataTitle => 'Piñata train';
+
+  @override
+  String get pinataBody =>
+      'Every contribution cracks the piñata a little more. When it breaks, it showers rewards on the people who took part.';
+
+  @override
+  String pinataStage({required int stage}) {
+    return 'Damage stage $stage';
+  }
+
+  @override
+  String pinataEligible({required String eligible}) {
+    String _temp0 = intl.Intl.selectLogic(eligible, {
+      'yes': 'You’ll share the rewards when it breaks.',
+      'other': 'Contribute to share the rewards when it breaks.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String liveTogetherTitle({required String kind}) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'guestStar': 'Guests on stream',
+      'other': 'Streaming together',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String liveTogetherLine({required String kind, required String names}) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'guestStar': 'Live with $names',
+      'other': 'Streaming together with $names',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String liveTogetherNamesMore({required String names, required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count others',
+      one: '$count other',
+    );
+    return '$names and $_temp0';
+  }
+
+  @override
+  String liveTogetherTotal({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString viewers in total',
+      one: '$countString viewer in total',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get liveTogetherHost => 'Host';
+
+  @override
+  String get liveTogetherNotLive => 'Not live on their own channel';
+
+  @override
+  String htMythicChosen({required String name}) {
+    return 'Chosen emote: $name';
+  }
+
+  @override
+  String emoteModifierLine({required String code}) {
+    String _temp0 = intl.Intl.selectLogic(code, {
+      'BW': 'Effect: black and white',
+      'HF': 'Effect: flipped',
+      'SG': 'Effect: sunglasses',
+      'SQ': 'Effect: squished',
+      'TK': 'Effect: thinking',
+      'other': 'Effect: modified',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String emoteBitsThreshold({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Unlocked by cheering $countString Bits in this channel',
+      one: 'Unlocked by cheering $countString Bit in this channel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get chatBadgeTitle => 'Your chat badge';
+
+  @override
+  String get chatBadgeChannel => 'In this channel';
+
+  @override
+  String get chatBadgeGlobal => 'On every channel';
+
+  @override
+  String get chatBadgeNone => 'No badge';
+
+  @override
+  String chatBadgeConfirm({required String none, required String badge}) {
+    String _temp0 = intl.Intl.selectLogic(none, {
+      'yes': 'Show no badge next to your name?',
+      'other': 'Show “$badge” next to your name?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String chatBadgeConfirmBody({required String scope}) {
+    String _temp0 = intl.Intl.selectLogic(scope, {
+      'channel':
+          'Everyone in this channel will see it. You can change it back anytime.',
+      'other':
+          'Everyone will see it on channels where you haven’t picked a badge. You can change it back anytime.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get chatBadgeChange => 'Change';
+
+  @override
+  String get chatBadgeChanged => 'Badge changed.';
+
+  @override
+  String get chatBadgeFailed => 'Couldn’t change your badge. Try again.';
+
+  @override
+  String get chatBadgeLoadFailed => 'Couldn’t load your badges.';
+
+  @override
+  String get chatBadgeLogIn => 'Log in again to choose your badge from ONSET.';
+
+  @override
+  String get chatBadgeHideFlair => 'Hide sub badge flair';
+
+  @override
+  String get chatBadgeHideFlairDetail =>
+      'Your badge drops the Tier 2 or Tier 3 look.';
+
+  @override
+  String chatBadgeFlairConfirm({required String hide}) {
+    String _temp0 = intl.Intl.selectLogic(hide, {
+      'yes': 'Hide your sub badge flair?',
+      'other': 'Show your sub badge flair?',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get chatBadgeFlairBody =>
+      'It applies on every channel. You can change it back anytime.';
+
+  @override
+  String get unbanRequestTitle => 'Request an unban';
+
+  @override
+  String get unbanRequestHint => 'Why should you come back to chat?';
+
+  @override
+  String get unbanRequestOnce =>
+      'You can only appeal a ban once, so make it count.';
+
+  @override
+  String get unbanRequestSend => 'Send request';
+
+  @override
+  String get unbanRequestSent => 'Your unban request will be reviewed.';
+
+  @override
+  String unbanRequestStatus({required String status, required String date}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'PENDING':
+          'You asked to be unbanned on $date. The moderators haven’t answered yet.',
+      'DENIED': 'Your unban request from $date was denied.',
+      'APPROVED': 'Your unban request from $date was approved.',
+      'other': 'You asked to be unbanned on $date.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get unbanRequestNote => 'Note from the channel moderators:';
+
+  @override
+  String unbanRequestUnavailable({required String reason}) {
+    String _temp0 = intl.Intl.selectLogic(reason, {
+      'disabled': 'This channel doesn’t take unban requests.',
+      'wait': 'You can’t send an unban request right now.',
+      'other': 'Couldn’t load your unban request.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String unbanRequestFailed({required String code}) {
+    String _temp0 = intl.Intl.selectLogic(code, {
+      'ALREADY_CREATED': 'You’ve already sent an unban request.',
+      'TOO_SOON_SINCE_BAN': 'It’s too soon after your ban. Try again later.',
+      'UNBAN_REQUESTS_DISABLED': 'This channel doesn’t take unban requests.',
+      'NOT_BANNED': 'You’re not banned from this channel.',
+      'FAILED_MODERATION':
+          'Twitch refused this message. Reword it and try again.',
+      'signedOut': 'Log in again to send it from ONSET.',
+      'other': 'Couldn’t send your unban request. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String privateCalloutLine({required String body}) {
+    return '$body · Only visible to you';
+  }
+
+  @override
+  String get privateCalloutOpen => 'Open';
+
+  @override
+  String predictionWon({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'You predicted it! You won $countString points.',
+      one: 'You predicted it! You won $countString point.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get unbanConfirmTitle => 'Send your unban request?';
+
+  @override
+  String get unbanConfirmBody =>
+      'You can only appeal once. The channel moderators will read your message.';
+
+  @override
+  String get whisperPrivacyTitle => 'Whisper privacy';
+
+  @override
+  String get whisperBlockStrangers => 'Block whispers from strangers';
+
+  @override
+  String get whisperBlockStrangersDetail =>
+      'Strangers can’t start a conversation with you. Someone you whisper can reply for 48 hours.';
+
+  @override
+  String get whisperPrivacyUnavailable =>
+      'Couldn’t load your whisper settings. Log in again, or try again later.';
+
+  @override
+  String get whisperPrivacyBanned =>
+      'Twitch has restricted whispers on your account.';
+
+  @override
+  String get whisperPrivacyParent =>
+      'A parent turned off whispers through Twitch’s parental tools.';
+
+  @override
+  String whisperStopReplies({required String name}) {
+    return 'Stop $name’s replies';
+  }
+
+  @override
+  String whisperStopRepliesTitle({required String name}) {
+    return 'Stop $name’s replies?';
+  }
+
+  @override
+  String whisperStopRepliesBody({required String name}) {
+    return 'While you block whispers from strangers, $name can’t reply to you again until you whisper them.';
+  }
+
+  @override
+  String get whisperStopRepliesConfirm => 'Stop replies';
+
+  @override
+  String get notificationCenterTitle => 'Twitch notifications';
+
+  @override
+  String get notificationCenterEntryDetail => 'From your Twitch account';
+
+  @override
+  String notificationCenterUnseen({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString new',
+      one: '$countString new',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get notificationCenterEmpty => 'No notifications from Twitch';
+
+  @override
+  String get notificationCenterFailed =>
+      'Couldn’t load your Twitch notifications.';
+
+  @override
+  String get twitchNotificationSettingsTitle => 'Push and email on Twitch';
+
+  @override
+  String get twitchNotificationSettingsUnavailable =>
+      'Couldn’t load your Twitch notification settings. Log in again, or try again later.';
+
+  @override
+  String get twitchNotificationSettingsEdit => 'Change them on twitch.tv';
+
+  @override
+  String twitchNotificationPlatforms({
+    required String push,
+    required String email,
+  }) {
+    String _temp0 = intl.Intl.selectLogic(push, {
+      'on': 'Push on',
+      'off': 'Push off',
+      'other': 'No push',
+    });
+    String _temp1 = intl.Intl.selectLogic(email, {
+      'on': 'email on',
+      'off': 'email off',
+      'other': 'no email',
+    });
+    return '$_temp0 · $_temp1';
+  }
+
+  @override
+  String get notificationCategoryLive => 'Live channels';
+
+  @override
+  String get recommendationsTitle => 'Channels for you';
+
+  @override
+  String recommendationsSimilarTitle({required String name}) {
+    return 'Channels like $name';
+  }
+
+  @override
+  String get recommendationsSimilarTooltip => 'Similar channels';
+
+  @override
+  String get recommendationsEmpty => 'No suggestions right now.';
+
+  @override
+  String notInterestedTitle({required String name}) {
+    return 'Not interested in $name?';
+  }
+
+  @override
+  String get notInterestedReasonNotInterested => 'I’m not interested';
+
+  @override
+  String get notInterestedReasonOffensive => 'Offensive content';
+
+  @override
+  String get notInterestedReasonOther => 'Something else';
+
+  @override
+  String notInterestedDone({required String name}) {
+    return 'You won’t see $name in suggestions. Undo restores it in ONSET only.';
+  }
+
+  @override
+  String notInterestedOnlyHere({required String name}) {
+    return '$name is hidden in ONSET only. Twitch didn’t record your reason.';
+  }
+
+  @override
+  String get notificationCategoryDevelopers => 'Developer updates';
+
+  @override
+  String get notificationCategoryChat => 'Chat mentions';
+
+  @override
+  String get notificationCategoryClips => 'Clips';
+
+  @override
+  String get notificationCategoryCreator => 'For creators';
+
+  @override
+  String get notificationCategoryEvents => 'Events';
+
+  @override
+  String get notificationCategoryGifts => 'Gifts and rewards';
+
+  @override
+  String get notificationCategoryMarketing => 'News and offers';
+
+  @override
+  String get notificationCategoryModeration => 'Moderation';
+
+  @override
+  String get notificationCategoryRecommendedLive => 'Recommended live channels';
+
+  @override
+  String get notificationCategorySocial => 'Social activity';
+
+  @override
+  String get notificationCategorySubscriptions => 'Subscriptions';
+
+  @override
+  String get notificationCategoryFollowers => 'New followers';
+
+  @override
+  String get notificationCategoryVideos => 'Past broadcasts';
+
+  @override
+  String get notificationCategoryOther => 'Other notifications';
+
+  @override
+  String get notInterestedSentToTwitch => 'Twitch receives your reason.';
+
+  @override
+  String notInterestedHiddenHere({required String name}) {
+    return 'You won’t see $name in suggestions in ONSET.';
+  }
+
+  @override
+  String notificationCenterMarkedRead({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString notifications marked as read.',
+      one: '$countString notification marked as read.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get castButton => 'Cast to a device';
+
+  @override
+  String castConnectedTo({required String device}) {
+    return 'Casting to $device';
+  }
+
+  @override
+  String get castSheetTitle => 'Cast';
+
+  @override
+  String get castSearching => 'Looking for Cast devices on this network…';
+
+  @override
+  String get castNoDevices =>
+      'No Cast devices found. Check that your TV or speaker is on the same Wi-Fi network.';
+
+  @override
+  String get castUnavailable => 'Casting isn’t available on this device.';
+
+  @override
+  String get castFailed => 'Couldn’t start casting. Try again.';
+
+  @override
+  String get castNotReady => 'Couldn’t cast: the video isn’t ready yet.';
+
+  @override
+  String get castStop => 'Stop casting';
+
+  @override
+  String get castThisVideo => 'Cast this video';
+
+  @override
+  String get castConnecting => 'Connecting…';
+
+  @override
+  String get popOutButton => 'Float over other apps';
+
+  @override
+  String get popOutPermissionTitle => 'Float the stream over other apps?';
+
+  @override
+  String get popOutPermissionMessage =>
+      'The floating player keeps the stream in a small window you can move while you use other apps. Android needs the “Display over other apps” permission for it: on the next screen, turn it on for ONSET, then come back.';
+
+  @override
+  String get popOutPermissionNotNow => 'Not now';
+
+  @override
+  String get popOutPermissionContinue => 'Continue';
+
+  @override
+  String get popOutRefused =>
+      'Without the permission, the stream continues in picture-in-picture.';
+
+  @override
+  String get popOutNotReady =>
+      'Couldn’t float the player: the stream isn’t ready yet.';
+
+  @override
+  String get popOutNotificationChannel => 'Floating player';
+
+  @override
+  String get popOutClose => 'Close the floating player';
+
+  @override
+  String get coachMarkGotIt => 'Got it';
+
+  @override
+  String get coachMarkCast => 'Watch on your TV: cast to a Google Cast device.';
+
+  @override
+  String get coachMarkPopOut =>
+      'Keep watching in a floating window while you use other apps.';
+
+  @override
+  String reportTitle({required String kind, required String name}) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'channel': 'Report $name’s channel',
+      'emote': 'Report the $name emote',
+      'message': 'Report $name’s message',
+      'clip': 'Report this clip',
+      'other': 'Report $name',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get reportWhy => 'Why are you reporting this?';
+
+  @override
+  String reportReason({required String reason}) {
+    String _temp0 = intl.Intl.selectLogic(reason, {
+      'harassment': 'Bullying or harassment',
+      'hatefulConduct': 'Hateful conduct',
+      'spam': 'Spam, scams, or bots',
+      'sexualContent': 'Nudity or sexual content',
+      'gore': 'Violence or gore',
+      'harm': 'Dangerous or harmful acts',
+      'selfHarm': 'Self-harm',
+      'terrorism': 'Terrorism or mass violence',
+      'impersonation': 'Impersonation',
+      'misinformation': 'Misinformation',
+      'ipViolation': 'Copyright or trademark',
+      'underaged': 'Underage user',
+      'banEvasion': 'Ban evasion',
+      'chatBanEvasion': 'Chat ban evasion',
+      'cheating': 'Cheating in a game',
+      'bitsViolation': 'Misuse of Bits',
+      'other': 'Something else',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get reportConfirmTitle => 'Confirm your report';
+
+  @override
+  String get reportConfirmBody =>
+      'Twitch reviews every report and never tells the person you report who sent it.';
+
+  @override
+  String get reportDetailsLabel => 'Details (optional)';
+
+  @override
+  String get reportDetailsHint => 'What happened?';
+
+  @override
+  String get reportSend => 'Send report';
+
+  @override
+  String get reportSent => 'Report sent. Thank you.';
+
+  @override
+  String get reportWebFallbackTitle => 'Report on twitch.tv?';
+
+  @override
+  String get reportWebFallbackBody =>
+      'ONSET sends reports through your Twitch session, which isn’t connected. Log in to ONSET again to connect it, or report on twitch.tv now.';
+
+  @override
+  String get clipManage => 'Edit clip';
+
+  @override
+  String get clipRename => 'Rename';
+
+  @override
+  String get clipRenameTitle => 'Rename the clip';
+
+  @override
+  String get clipRenameField => 'Title';
+
+  @override
+  String get clipRenameSave => 'Save';
+
+  @override
+  String get clipRenamed => 'Clip renamed.';
+
+  @override
+  String get clipDelete => 'Delete';
+
+  @override
+  String get clipDeleteTitle => 'Delete this clip?';
+
+  @override
+  String get clipDeleteBody =>
+      'The clip leaves Twitch for everyone. You can’t undo this.';
+
+  @override
+  String get clipDeleted => 'Clip deleted.';
+
+  @override
+  String clipActionFailed({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'refused': 'Twitch declined this change.',
+      'integrityRefused':
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
+      'signedOut': 'Log in again to edit your clips from ONSET.',
+      'other': 'Couldn’t reach Twitch. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get clipCreateRenameDetail => 'Name your clip in ONSET';
+
+  @override
+  String get clipCreateTrim => 'Trim';
+
+  @override
+  String get clipCreateTrimDetail =>
+      'Choose the moment in the twitch.tv clip editor';
+
+  @override
+  String get editProfileAvatarChange => 'Change profile picture';
+
+  @override
+  String get editProfileBannerChange => 'Change banner';
+
+  @override
+  String get editProfileImageHelp => 'PNG, JPG, or GIF, up to 10 MB';
+
+  @override
+  String get editProfileImageUploading => 'Uploading…';
+
+  @override
+  String get editProfileImageSaved =>
+      'Saved. Twitch may take a minute to show it.';
+
+  @override
+  String get editProfileImageInvalid =>
+      'Pick a PNG, JPG, or GIF image of up to 10 MB.';
+
+  @override
+  String hypeChestsOpen({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Open $count chests',
+      one: 'Open the chest',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hypeChestsOpening => 'Opening…';
+
+  @override
+  String hypeChestRevealTitle({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count new emotes',
+      one: 'A new emote',
+      zero: 'No new emote this time',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get hypeChestRevealEmpty => 'Your chests held emotes you already own.';
+
+  @override
+  String get hypeChestRevealDone => 'Done';
+
+  @override
+  String hypeChestsOpenFailed({required String status}) {
+    String _temp0 = intl.Intl.selectLogic(status, {
+      'refused': 'Twitch didn’t open the chests.',
+      'integrityRefused':
+          'Twitch’s anti-bot check refused this. Connect a Twitch session in Settings › Account, then try again.',
+      'signedOut': 'Log in again to open chests from ONSET.',
+      'other': 'Couldn’t reach Twitch. Try again.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String pointsBonusCollected({required String points}) {
+    return 'Bonus collected: +$points';
+  }
 }

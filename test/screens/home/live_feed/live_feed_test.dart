@@ -536,6 +536,20 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('stream previews off: the feed never plays on its own', (
+    tester,
+  ) async {
+    settings.streamPreviews = false;
+    await pump(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(log, isEmpty);
+
+    await tester.tap(find.byTooltip('Play preview'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(log, ['open https://usher/login1']);
+    await close(tester);
+  });
+
   testWidgets('Wi-Fi only, on mobile data: no preview', (tester) async {
     settings.vodAutoplay = VodAutoplay.wifiOnly;
     await pump(tester);
@@ -562,7 +576,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(store.current!.userId, '2');
-    expect(find.text('You won’t see Name 1 in Live for now.'), findsOneWidget);
+    expect(find.text('You won’t see Name 1 in Live anymore.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     await tester.tap(find.text('Undo'));
     await tester.pump(const Duration(milliseconds: 500));
@@ -989,6 +1003,47 @@ void main() {
     active.value = true;
     await tester.pump(const Duration(milliseconds: 500));
 
+    verify(
+      () => api.getTopStreams(
+        cursor: any(named: 'cursor'),
+        language: any(named: 'language'),
+      ),
+    ).called(1);
+    await close(tester);
+  });
+
+  testWidgets('resumed off Live: no refresh until Live is shown', (
+    tester,
+  ) async {
+    final active = ValueNotifier(true);
+    await pump(tester, activeNotifier: active);
+    active.value = false;
+    await tester.pump();
+    clearInteractions(api);
+    store.list.lastTimeRefreshed = DateTime.now().subtract(
+      const Duration(minutes: 6),
+    );
+
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+    verifyNever(
+      () => api.getTopStreams(
+        cursor: any(named: 'cursor'),
+        language: any(named: 'language'),
+      ),
+    );
+
+    active.value = true;
+    await tester.pump(const Duration(milliseconds: 500));
     verify(
       () => api.getTopStreams(
         cursor: any(named: 'cursor'),

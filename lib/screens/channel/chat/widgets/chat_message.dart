@@ -6,6 +6,7 @@ import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/irc.dart';
+import 'package:onset/models/report.dart';
 import 'package:onset/models/user.dart';
 import 'package:onset/models/user_notice.dart';
 import 'package:onset/models/user_notice_presentation.dart';
@@ -18,11 +19,14 @@ import 'package:onset/screens/channel/chat/widgets/chat_user_modal.dart';
 import 'package:onset/screens/channel/chat/widgets/filtered_message_sheet.dart';
 import 'package:onset/screens/channel/chat/widgets/gift_bomb_recipients.dart';
 import 'package:onset/screens/channel/chat/widgets/overlay_chat_scope.dart';
+import 'package:onset/screens/channel/chat/widgets/power_up_frame.dart';
 import 'package:onset/screens/channel/chat/widgets/raid_welcome_card.dart';
 import 'package:onset/screens/channel/chat/widgets/reply_thread.dart';
 import 'package:onset/screens/channel/chat/widgets/user_notice_row.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/twitch_report.dart';
+import 'package:onset/widgets/report/report_sheet.dart';
 import 'package:onset/widgets/sheet/onset_panel.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
@@ -145,10 +149,24 @@ class ChatMessage extends StatelessWidget {
         chatStore.displayName;
   }
 
+  String? get _cheerSourceChannel {
+    if (ircMessage.tags['bits'] == null) return null;
+    final source = ircMessage.tags['source-room-id'];
+    final room =
+        ircMessage.tags['room-id'] ??
+        overrideCurrentChannelId ??
+        chatStore.channelId;
+    if (source == null || source == room) return null;
+    return _channelProfiles[source]?.displayName;
+  }
+
   /// Copies what a notice row shows: its sentence, then the viewer's message.
   Future<void> copyNotice() async {
     final sentence = ircMessage
-        .noticeText(channelName: _noticeChannelName)
+        .noticeText(
+          channelName: _noticeChannelName,
+          showGiftCount: !chatStore.settings.hideGiftCount,
+        )
         .map((segment) => segment.text)
         .join();
     final text = [
@@ -158,6 +176,14 @@ class ChatMessage extends StatelessWidget {
     await Clipboard.setData(ClipboardData(text: text));
 
     _effectiveInputStore.updateNotification(L10n.current.chatMessageCopied);
+  }
+
+  bool get _canPin {
+    final source = ircMessage.tags['source-room-id'];
+    return chatStore.canPinMessages &&
+        ircMessage.command == Command.privateMessage &&
+        ircMessage.tags['id'] != null &&
+        (source == null || source == chatStore.channelId);
   }
 
   /// A moderator may delete this message: one sent in this chat (not from
@@ -217,6 +243,7 @@ class ChatMessage extends StatelessWidget {
 
     // The message in a card, then what can be
     // done with it.
+    final outerContext = context;
     showOnsetSheet<void>(
       context: context,
       builder: (context) {
@@ -247,6 +274,8 @@ class ChatMessage extends StatelessWidget {
                     animateEmotes: chatStore.settings.animateEmotes,
                     showGifs: chatStore.settings.showGifs,
                     animateGifs: chatStore.settings.animateGifs,
+
+                    nameContrast: chatStore.settings.nameColorContrast,
                     launchExternal: chatStore.settings.launchUrlExternal,
                     timestamp: chatStore.settings.timestampType,
                     channelIdToUserTwitch:
@@ -302,6 +331,40 @@ class ChatMessage extends StatelessWidget {
                 Navigator.pop(context);
               },
             ),
+            if (twitchReportUri(ircMessage.user ?? '') case final url?)
+              SheetRow(
+                key: const ValueKey('report-message'),
+                glyph: SheetGlyphKind.flag,
+                label: context.l10n.chatReportMessage,
+                end: SheetRowEnd.external,
+                onTap: () {
+                  Navigator.pop(context);
+                  reportFromOnset(
+                    outerContext,
+                    target: ReportTarget.message(
+                      messageId: ircMessage.tags['id'] ?? '',
+                      senderId: ircMessage.tags['user-id'] ?? '',
+                      channelId: ircMessage.tags['room-id'] ?? '',
+                      name:
+                          ircMessage.tags['display-name'] ??
+                          ircMessage.user ??
+                          '',
+                    ),
+                    title: outerContext.l10n.chatReportMessage,
+                    fallbackUrl: url,
+                  );
+                },
+              ),
+            if (_canPin)
+              SheetRow(
+                key: const ValueKey('pin-message'),
+                glyph: SheetGlyphKind.pin,
+                label: context.l10n.chatPinMessage,
+                onTap: () {
+                  Navigator.pop(context);
+                  chatStore.pinMessage(ircMessage.tags['id']!);
+                },
+              ),
             if (_canDelete)
               SheetRow(
                 glyph: SheetGlyphKind.trash,
@@ -344,8 +407,20 @@ class ChatMessage extends StatelessWidget {
                 chatStore.settings.highlightFirstTimeChatter &&
                 ircMessage.tags['first-msg'] == '1';
             final shouldHighlightMessage =
-                chatStore.settings.showUserNotices &&
+                chatStore.settings.showsNoticesIn(chatStore.channelId) &&
                 ircMessage.tags['msg-id'] == 'highlighted-message';
+            final redemptionHeader =
+                chatStore.settings.showsNoticesIn(chatStore.channelId)
+                ? switch (ircMessage.tags['msg-id']) {
+                    'skip-subs-mode-message' =>
+                      context.l10n.chatSubsOnlyRedemption,
+                    'animated-message' => context.l10n.chatAnimatedMessage,
+                    'gigantified-emote-message' =>
+                      context.l10n.chatGigantifiedEmote,
+                    _ => null,
+                  }
+                : null;
+            final cheerChannel = _cheerSourceChannel;
 
             final messageSpan = Text.rich(
               TextSpan(
@@ -361,6 +436,8 @@ class ChatMessage extends StatelessWidget {
                   animateEmotes: chatStore.settings.animateEmotes,
                   showGifs: chatStore.settings.showGifs,
                   animateGifs: chatStore.settings.animateGifs,
+
+                  nameContrast: chatStore.settings.nameColorContrast,
                   launchExternal: chatStore.settings.launchUrlExternal,
                   timestamp: chatStore.settings.timestampType,
                   channelIdToUserTwitch:
@@ -433,10 +510,34 @@ class ChatMessage extends StatelessWidget {
                   color: messageHeaderTextColor,
                 ),
               );
+            } else if (cheerChannel != null) {
+              messageHeaderIcon = Icon(
+                Icons.diamond_outlined,
+                size: messageHeaderIconSize,
+                color: messageHeaderTextColor,
+              );
+              messageHeader = Text(
+                context.l10n.chatCheeredIn(channel: cheerChannel),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontWeight: messageHeaderFontWeight,
+                  color: messageHeaderTextColor,
+                ),
+              );
             } else if (shouldHighlightMessage) {
               highlightColor = context.onsetColors.highlightedMessage;
               messageHeader = Text(
                 context.l10n.chatHighlightedMessage,
+                style: TextStyle(
+                  fontWeight: messageHeaderFontWeight,
+                  color: messageHeaderTextColor,
+                ),
+              );
+            } else if (redemptionHeader != null) {
+              highlightColor = context.onsetColors.highlightedMessage;
+              messageHeader = Text(
+                redemptionHeader,
                 style: TextStyle(
                   fontWeight: messageHeaderFontWeight,
                   color: messageHeaderTextColor,
@@ -493,7 +594,7 @@ class ChatMessage extends StatelessWidget {
             // A deleted notice, or one whose author was banned, keeps its
             // sentence: only the viewer's own message goes.
             if (_isNoticeRow) {
-              if (chatStore.settings.showUserNotices) {
+              if (chatStore.settings.showsNoticesIn(chatStore.channelId)) {
                 isNoticeRow = true;
                 renderMessage = _noticeRow(
                   context,
@@ -549,6 +650,8 @@ class ChatMessage extends StatelessWidget {
                         animateEmotes: chatStore.settings.animateEmotes,
                         showGifs: chatStore.settings.showGifs,
                         animateGifs: chatStore.settings.animateGifs,
+
+                        nameContrast: chatStore.settings.nameColorContrast,
                         showMessage:
                             chatStore.settings.showDeletedMessages ||
                             chatStore.revealedMessageIds.contains(
@@ -620,7 +723,7 @@ class ChatMessage extends StatelessWidget {
             }
             break;
           case Command.userNotice:
-            if (!chatStore.settings.showUserNotices) {
+            if (!chatStore.settings.showsNoticesIn(chatStore.channelId)) {
               renderMessage = const SizedBox();
             } else if (_isNoticeRow) {
               isNoticeRow = true;
@@ -712,8 +815,20 @@ class ChatMessage extends StatelessWidget {
               )
             : paddedMessage;
 
+        final animatedPowerUp =
+            chatStore.settings.showsNoticesIn(chatStore.channelId) &&
+            ircMessage.mention != true &&
+            ircMessage.tags['msg-id'] == 'animated-message' &&
+            (ircMessage.command == Command.privateMessage ||
+                ircMessage.command == Command.userState);
+
         // Color the message if the color has been set.
-        final coloredMessage = highlightColor == null
+        final coloredMessage = animatedPowerUp
+            ? PowerUpMessageFrame(
+                animationId: ircMessage.tags['animation-id'],
+                child: dividedMessage,
+              )
+            : highlightColor == null
             ? dividedMessage
             : Container(
                 padding: const EdgeInsets.only(left: 8, right: 12),
@@ -768,6 +883,8 @@ class ChatMessage extends StatelessWidget {
         animateEmotes: chatStore.settings.animateEmotes,
         showGifs: chatStore.settings.showGifs,
         animateGifs: chatStore.settings.animateGifs,
+
+        nameContrast: chatStore.settings.nameColorContrast,
         showMessage: showMessage,
         onTapDeletedMessage: onTapDeletedMessage,
         launchExternal: chatStore.settings.launchUrlExternal,
@@ -794,6 +911,7 @@ class ChatMessage extends StatelessWidget {
       segments: ircMessage.noticeText(
         channelName: _noticeChannelName,
         l: context.l10n,
+        showGiftCount: !chatStore.settings.hideGiftCount,
       ),
       presentation: presentation,
       userMessage: ircMessage.message == null
@@ -819,6 +937,9 @@ class ChatMessage extends StatelessWidget {
       goalTarget: notice.goalTargetContributions,
       overlay: OverlayChatScope.of(context),
       footer: _giftBombFooter(notice),
+      bubble: chatStore.settings.chatBubbleEvents.contains(
+        chatBubbleEventOf(notice).name,
+      ),
     );
   }
 

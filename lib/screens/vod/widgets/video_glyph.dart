@@ -41,12 +41,24 @@ enum VideoGlyphKind {
   close,
   expand,
   alert,
+  download,
+  comment,
+  portrait,
+  heart,
 }
 
 /// The elements of each glyph: path data (`f:` when filled),
 /// `c:cx,cy,r` circles and `r:x,y,w,h,rx` rectangles (`fr:` filled).
 const Map<VideoGlyphKind, List<String>> _shapes = {
   VideoGlyphKind.back: ['M15 6l-6 6 6 6'],
+  VideoGlyphKind.download: ['M12 4v11', 'M7 10l5 5 5-5', 'M5 19h14'],
+  VideoGlyphKind.comment: [
+    'M6 5h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z',
+  ],
+  VideoGlyphKind.portrait: ['r:7,3,10,18,2', 'M11 17h2'],
+  VideoGlyphKind.heart: [
+    'M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z',
+  ],
   VideoGlyphKind.settings: [
     'M4 7h10M18 7h2M4 17h4M12 17h8',
     'c:16,7,2',
@@ -138,17 +150,6 @@ List<_Shape> _shapesOf(VideoGlyphKind kind) => _cache.putIfAbsent(kind, () {
   return shapes;
 });
 
-/// The 24 × 24 path of [kind] (stroked and filled parts together), for
-/// tests and hit checks.
-@visibleForTesting
-Path videoGlyphPath(VideoGlyphKind kind) {
-  final path = Path();
-  for (final shape in _shapesOf(kind)) {
-    path.addPath(shape.path, Offset.zero);
-  }
-  return path;
-}
-
 /// One of the video icons in [color].
 class VideoGlyph extends StatelessWidget {
   const VideoGlyph(
@@ -195,6 +196,7 @@ class _VideoGlyphPainter extends CustomPainter {
   final bool shadow;
 
   static final _shadowColor = kPlayerChromeShadow.first.color;
+  static final _tens = <(Color, bool), TextPainter>{};
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -238,27 +240,28 @@ class _VideoGlyphPainter extends CustomPainter {
     final tenX = _tenAt[kind];
     if (tenX != null) {
       // "10" at 6.6 / 700, its baseline at y 15.2.
-      final painter = TextPainter(
-        text: TextSpan(
-          text: '10',
-          style: TextStyle(
-            fontFamily: 'Inter',
-            fontSize: 6.6,
-            fontWeight: FontWeight.w700,
-            height: 1,
-            foreground: Paint()
-              ..color = color
-              ..maskFilter = blur,
+      final painter = _tens.putIfAbsent(
+        (color, blur != null),
+        () => TextPainter(
+          text: TextSpan(
+            text: '10',
+            style: TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 6.6,
+              fontWeight: FontWeight.w700,
+              height: 1,
+              foreground: Paint()
+                ..color = color
+                ..maskFilter = blur,
+            ),
           ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+          textDirection: TextDirection.ltr,
+        )..layout(),
+      );
       final baseline = painter.computeDistanceToActualBaseline(
         TextBaseline.alphabetic,
       );
-      painter
-        ..paint(canvas, Offset(tenX - painter.width / 2, 15.2 - baseline))
-        ..dispose();
+      painter.paint(canvas, Offset(tenX - painter.width / 2, 15.2 - baseline));
     }
   }
 

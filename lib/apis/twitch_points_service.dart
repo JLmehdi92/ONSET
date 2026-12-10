@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onset/apis/base_api_client.dart';
+import 'package:onset/apis/twitch_tv_session_interceptor.dart';
+import 'package:onset/constants.dart';
 import 'package:onset/models/community_points.dart';
 
 /// Reads channel points and predictions from Twitch's private GQL endpoint.
@@ -11,18 +13,7 @@ import 'package:onset/models/community_points.dart';
 ///
 /// Reads use no credential; writes use the viewer's own token, doing what any
 /// official client would do on their behalf.
-///
-/// **One boundary is deliberate.** Twitch guards some point-spending mutations
-/// with an integrity attestation — measured, not assumed: `claimCommunityPoints`
-/// answers `failed integrity check` without one. That is an anti-abuse control,
-/// so this client surfaces the refusal instead of trying to satisfy it.
 class TwitchPointsService extends BaseApiClient {
-  /// The public web client-id twitch.tv itself uses. Not a secret, and already
-  /// used elsewhere in the app for the playback token.
-  static const _gqlClientId = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
-
-  static const _gqlUrl = 'https://gql.twitch.tv/gql';
-
   /// One round trip for everything the panel shows.
   ///
   /// Field names were confirmed against the live endpoint rather than guessed —
@@ -62,6 +53,12 @@ query OnsetCommunityPoints(\$login: String!) {
       id
       title
       status
+      createdBy {
+        ... on User {
+          id
+          displayName
+        }
+      }
       outcomes {
         id
         title
@@ -78,7 +75,8 @@ query OnsetCommunityPoints(\$login: String!) {
 
   /// A client of its own with timeouts: a hung mutation keeps the sheet's
   /// controls disabled until it ends, so it has to end.
-  TwitchPointsService.withDefaults() : this(Dio(defaultOptions));
+  TwitchPointsService.withDefaults({List<Interceptor> interceptors = const []})
+    : this(Dio(defaultOptions)..interceptors.addAll(interceptors));
 
   @visibleForTesting
   static BaseOptions get defaultOptions => BaseOptions(
@@ -101,9 +99,9 @@ query OnsetCommunityPoints(\$login: String!) {
   }) async {
     try {
       final data = await post<JsonMap>(
-        _gqlUrl,
+        kTwitchGqlUrl,
         headers: {
-          'Client-ID': _gqlClientId,
+          'Client-ID': kTwitchWebClientId,
           if (authToken != null && authToken.isNotEmpty)
             'Authorization': 'OAuth $authToken',
         },
@@ -182,24 +180,119 @@ query OnsetCommunityPoints(\$login: String!) {
     authToken: authToken,
   );
 
+  static const _predictionAccessQuery =
+      'query OnsetPredictionAccess(\$eventID: ID!) { currentUser { id '
+      'predictionsSettings { hasAcceptedTOS isTemporaryChatBadgeEnabled } } '
+      'predictionEvent(id: \$eventID) { id self { restriction } } }';
+
+  static const _acceptPredictionTermsDocument =
+      'mutation AcceptPredictionTerms(\$input: '
+      'UpdateUserPredictionSettingsInput!) { updateUserPredictionSettings('
+      'input: \$input) { error { code } settings { hasAcceptedTOS '
+      'isTemporaryChatBadgeEnabled } } }';
+
+  Future<PredictionAccess?> fetchPredictionAccess({
+    required String eventId,
+    required String authToken,
+  }) async {
+    if (authToken.isEmpty || eventId.isEmpty) return null;
+    try {
+      final data = await post<JsonMap>(
+        kTwitchGqlUrl,
+        headers: {
+          'Client-ID': kTwitchWebClientId,
+          'Authorization': 'OAuth $authToken',
+        },
+        data: {
+          'operationName': 'OnsetPredictionAccess',
+          'query': _predictionAccessQuery,
+          'variables': {'eventID': eventId},
+        },
+      );
+      return PredictionAccess.fromBody(data);
+    } catch (e) {
+      if (kDebugMode) debugPrint('Prediction access unavailable: $e');
+      return null;
+    }
+  }
+
+  Future<String?> acceptPredictionTerms({
+    required bool temporaryBadgeEnabled,
+    required String authToken,
+  }) => _mutate(
+    operation: 'updateUserPredictionSettings',
+    inputType: 'UpdateUserPredictionSettingsInput!',
+    document: _acceptPredictionTermsDocument,
+    operationName: 'AcceptPredictionTerms',
+    input: {
+      'hasAcceptedTOS': true,
+      'isTemporaryChatBadgeEnabled': temporaryBadgeEnabled,
+    },
+    authToken: authToken,
+  );
+
+  static const _unlockChosenEmoteDocument =
+      'mutation UnlockChosenSubscriberEmote(\$input: '
+      'UnlockChosenSubscriberEmoteInput!) { unlockChosenSubscriberEmote('
+      'input: \$input) { balance error { code } } }';
+
+  static const _unlockModifiedEmoteDocument =
+      'mutation UnlockModifiedEmote(\$input: '
+      'UnlockChosenModifiedSubscriberEmoteInput!) { '
+      'unlockChosenModifiedSubscriberEmote(input: \$input) { balance error { '
+      'code } } }';
+
+  Future<String?> unlockChosenEmote({
+    required String channelId,
+    required int cost,
+    required String emoteId,
+    required bool modified,
+    required String authToken,
+  }) => _mutate(
+    operation: modified
+        ? 'unlockChosenModifiedSubscriberEmote'
+        : 'unlockChosenSubscriberEmote',
+    inputType: modified
+        ? 'UnlockChosenModifiedSubscriberEmoteInput!'
+        : 'UnlockChosenSubscriberEmoteInput!',
+    document: modified
+        ? _unlockModifiedEmoteDocument
+        : _unlockChosenEmoteDocument,
+    operationName: modified
+        ? 'UnlockModifiedEmote'
+        : 'UnlockChosenSubscriberEmote',
+    input: {
+      'channelID': channelId,
+      'cost': cost,
+      'emoteID': emoteId,
+      'transactionID': _transactionId(),
+    },
+    authToken: authToken,
+  );
+
   /// Runs a mutation and reduces the outcome to an error code or null.
   Future<String?> _mutate({
     required String operation,
     required String inputType,
     required Map<String, dynamic> input,
     required String authToken,
+    String? document,
+    String? operationName,
   }) async {
     try {
       final data = await post<JsonMap>(
-        _gqlUrl,
+        kTwitchGqlUrl,
+        extra: TwitchTvSessionInterceptor.userAction,
         headers: {
-          'Client-ID': _gqlClientId,
+          'Client-ID': kTwitchWebClientId,
           'Authorization': 'OAuth $authToken',
         },
         data: {
+          'operationName': ?operationName,
           'query':
+              document ??
               'mutation Onset(\$input: $inputType) { '
-              '$operation(input: \$input) { error { code } } }',
+                  '$operation(input: \$input) { error { code } } }',
           'variables': {'input': input},
         },
       );
@@ -249,7 +342,9 @@ query OnsetCommunityPoints(\$login: String!) {
     final points = self is JsonMap ? self['communityPoints'] : null;
 
     final settings = channel['communityPointsSettings'];
-    final settingsMap = settings is JsonMap ? settings : const <String, Object?>{};
+    final settingsMap = settings is JsonMap
+        ? settings
+        : const <String, Object?>{};
     final image = settingsMap['image'];
 
     final rawRewards = settingsMap['customRewards'];
@@ -260,23 +355,27 @@ query OnsetCommunityPoints(\$login: String!) {
     // over the wire, but one list on screen. Querying only the custom ones is
     // why a channel with three built-ins and one custom reward showed exactly
     // one row.
-    final rewards = <PointsReward>[
-      if (rawAutomatic is List)
-        ...rawAutomatic
-            .whereType<JsonMap>()
-            .map(PointsReward.tryParseAutomatic)
-            .nonNulls,
-      if (rawRewards is List)
-        ...rawRewards.whereType<JsonMap>().map(PointsReward.tryParse).nonNulls,
-    ]
-        // Twitch returns disabled rewards too; showing them would only offer
-        // the viewer something they cannot have.
-        .where((reward) => reward.isEnabled)
-        .toList()
-      // By cost, which is the order the official client shows: the API's own
-      // order puts the 10 000-point reward before the 80-point one, and the
-      // real panel does not.
-      ..sort((a, b) => a.cost.compareTo(b.cost));
+    final rewards =
+        <PointsReward>[
+              if (rawAutomatic is List)
+                ...rawAutomatic
+                    .whereType<JsonMap>()
+                    .map(PointsReward.tryParseAutomatic)
+                    .nonNulls,
+              if (rawRewards is List)
+                ...rawRewards
+                    .whereType<JsonMap>()
+                    .map(PointsReward.tryParse)
+                    .nonNulls,
+            ]
+            // Twitch returns disabled rewards too; showing them would only offer
+            // the viewer something they cannot have.
+            .where((reward) => reward.isEnabled)
+            .toList()
+          // By cost, which is the order the official client shows: the API's own
+          // order puts the 10 000-point reward before the 80-point one, and the
+          // real panel does not.
+          ..sort((a, b) => a.cost.compareTo(b.cost));
 
     final claim = points is JsonMap ? points['availableClaim'] : null;
 

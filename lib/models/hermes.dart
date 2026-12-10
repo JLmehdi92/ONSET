@@ -225,6 +225,28 @@ class HermesTopics {
   static String sharedChat(String channelId) =>
       'shared-chat-channel-v1.$channelId';
 
+  static String shoutout(String channelId) => 'shoutout.$channelId';
+
+  static String communityMoments(String channelId) =>
+      'community-moments-channel-v1.$channelId';
+
+  static String contentClassificationLabels(String channelId) =>
+      'content-classification-labels-v1.$channelId';
+
+  static bool sendsUntypedPayloads(String topic) =>
+      topic.startsWith('content-classification-labels-v1.');
+
+  static String videoPlayback(String channelId) =>
+      'video-playback-by-id.$channelId';
+
+  static String broadcastSettings(String channelId) =>
+      'broadcast-settings-update.$channelId';
+
+  static bool sendsFlatPayloads(String topic) =>
+      topic.startsWith('video-playback-by-id.') ||
+      topic.startsWith('broadcast-settings-update.') ||
+      topic.startsWith('channel-sub-gifts-v1.');
+
   // User-scoped topics. These are the only ones that need authentication;
   // channel topics subscribe fine anonymously (verified 2026-07-30).
   static String predictionsUser(String userId) => 'predictions-user-v1.$userId';
@@ -238,6 +260,14 @@ class HermesTopics {
   static String userBitsUpdates(String userId) =>
       'user-bits-updates-v1.$userId';
 
+  static String privateCallout(String userId, String channelId) =>
+      'private-callout.$userId.$channelId';
+
+  static List<String> forViewerInChannel(String userId, String channelId) => [
+    communityMoments(channelId),
+    privateCallout(userId, channelId),
+  ];
+
   /// Everything worth watching for a channel the user is viewing. The hype
   /// train is left out: the hype train store follows it over EventSub/GQL.
   static List<String> forChannel(String channelId) => [
@@ -245,6 +275,11 @@ class HermesTopics {
     communityPointsChannel(channelId),
     creatorGoals(channelId),
     celebrations(channelId),
+    shoutout(channelId),
+    contentClassificationLabels(channelId),
+    videoPlayback(channelId),
+    broadcastSettings(channelId),
+    channelSubGifts(channelId),
   ];
 
   /// The viewer's own topics, which carry what happens to *them* rather than to
@@ -255,5 +290,7 @@ class HermesTopics {
   static List<String> forViewer(String userId) => [
     communityPointsUser(userId),
     predictionsUser(userId),
+    userSubscribeEvents(userId),
+    userBitsUpdates(userId),
   ];
 }

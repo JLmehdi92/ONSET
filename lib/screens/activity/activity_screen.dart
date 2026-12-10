@@ -7,6 +7,7 @@ import 'package:onset/l10n/enum_labels.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/screens/activity/stores/activity_store.dart';
 import 'package:onset/screens/home/stores/home_store.dart';
+import 'package:onset/screens/notifications/notification_center_screen.dart';
 import 'package:onset/screens/vod/vod_time.dart';
 import 'package:onset/screens/whispers/whisper_kit.dart';
 import 'package:onset/screens/whispers/whispers_screen.dart';
@@ -14,6 +15,7 @@ import 'package:onset/services/notifications/activity_log.dart';
 import 'package:onset/stores/whisper_store.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/widgets/follow/follow_flow.dart';
 import 'package:onset/widgets/motion/haptics.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/press_scale.dart';
@@ -251,6 +253,17 @@ class _NotificationsListState extends State<_NotificationsList> {
   /// list mid-fold cannot bring it back.
   final _folding = <String, ActivityEntry>{};
 
+  final _followStates = <String, Future<({String id, bool following})?>>{};
+
+  Future<({String id, bool following})?>? _followState(String login) {
+    final actions = FollowFlow.actionsOf(context);
+    if (actions == null) return null;
+    return _followStates.putIfAbsent(
+      login.toLowerCase(),
+      () => actions.channelFollowState(login),
+    );
+  }
+
   void _open(ActivityEntry entry) {
     unawaited(widget.store.markRead(entry.id));
     final login = entry.login;
@@ -373,6 +386,12 @@ class _NotificationsListState extends State<_NotificationsList> {
               colors: colors,
               onTap: () => _open(entry),
               onMenu: () => unawaited(_menu(rowContext, entry)),
+              followState: entry.kind == ActivityKind.live
+                  ? null
+                  : switch (entry.login) {
+                      final login? => _followState(login),
+                      null => null,
+                    },
             ),
           ),
         );
@@ -389,6 +408,7 @@ class _NotificationsListState extends State<_NotificationsList> {
                 bottom: padding.bottom,
               ),
               children: [
+                TwitchInboxEntry(onOpenChannel: widget.onOpenChannel),
                 FeedStatusView.empty(
                   message: context.l10n.activityEmpty,
                   detail: context.l10n.activityEmptyDetail,
@@ -425,11 +445,13 @@ class _NotificationsListState extends State<_NotificationsList> {
             ),
           );
           children = [
+            TwitchInboxEntry(onOpenChannel: widget.onOpenChannel, tablet: true),
             card(context.l10n.activityMostRecent, first),
             if (second.isNotEmpty) card(context.l10n.activityEarlier, second),
           ];
         } else {
           children = [
+            TwitchInboxEntry(onOpenChannel: widget.onOpenChannel),
             _SectionTitle(
               title: context.l10n.activityMostRecent,
               tablet: false,
@@ -639,6 +661,7 @@ class _EntryRow extends StatelessWidget {
     required this.colors,
     required this.onTap,
     required this.onMenu,
+    this.followState,
   });
 
   final ActivityEntry entry;
@@ -647,6 +670,7 @@ class _EntryRow extends StatelessWidget {
   final _ActivityColors colors;
   final VoidCallback onTap;
   final VoidCallback onMenu;
+  final Future<({String id, bool following})?>? followState;
 
   @override
   Widget build(BuildContext context) {
@@ -722,6 +746,13 @@ class _EntryRow extends StatelessWidget {
                               ),
                             ),
                           ),
+                          if (followState case final state?)
+                            _EntryFollow(
+                              state: state,
+                              login: entry.login!,
+                              name: _channelName(entry),
+                              colors: colors,
+                            ),
                         ],
                       ),
                     ),
@@ -743,6 +774,124 @@ class _EntryRow extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+String _channelName(ActivityEntry entry) =>
+    entry.params?['name'] ?? entry.params?['channel'] ?? entry.login ?? '';
+
+class _EntryFollow extends StatefulWidget {
+  const _EntryFollow({
+    required this.state,
+    required this.login,
+    required this.name,
+    required this.colors,
+  });
+
+  final Future<({String id, bool following})?> state;
+  final String login;
+  final String name;
+  final _ActivityColors colors;
+
+  @override
+  State<_EntryFollow> createState() => _EntryFollowState();
+}
+
+class _EntryFollowState extends State<_EntryFollow> {
+  String? _channelId;
+  bool? _following;
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_read());
+  }
+
+  Future<void> _read() async {
+    final state = await widget.state;
+    if (!mounted || state == null) return;
+    setState(() {
+      _channelId = state.id;
+      _following = state.following;
+    });
+  }
+
+  Future<void> _follow() async {
+    final id = _channelId;
+    if (id == null || _busy) return;
+    setState(() => _busy = true);
+    await FollowFlow.toggle(
+      context,
+      target: FollowTarget.channel,
+      id: id,
+      name: widget.name,
+      following: false,
+      onChanged: (now) {
+        if (mounted) setState(() => _following = now);
+      },
+    );
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final following = _following;
+    if (following == null) return const SizedBox.shrink();
+    final l = context.l10n;
+    final colors = widget.colors;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: following
+            ? Semantics(
+                container: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    Icon(
+                      Icons.check_rounded,
+                      size: 16,
+                      color: context.onsetColors.live,
+                    ),
+                    Flexible(
+                      child: Text(
+                        l.channelFollowing,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: colors.secondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : Tooltip(
+                message: l.channelFollowTooltip(name: widget.name),
+                child: PressScale(
+                  child: FilledButton(
+                    onPressed: _busy ? null : _follow,
+                    style: FilledButton.styleFrom(
+                      foregroundColor: OnsetTokens.backgroundDark,
+                      backgroundColor: context.onsetColors.live,
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      shape: const StadiumBorder(),
+                      textStyle: const TextStyle(
+                        fontFamily: OnsetTokens.bodyFamily,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    child: Text(l.channelFollow),
+                  ),
+                ),
+              ),
       ),
     );
   }

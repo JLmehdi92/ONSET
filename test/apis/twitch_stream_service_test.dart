@@ -384,6 +384,34 @@ https://video-edge-1.ttvnw.net/chunked/index-live.m3u8
       expect(await service.usherRefusal(url), 'Content Restricted In Region');
     });
 
+    test('names the proxy, Wi-Fi and device refusals', () async {
+      for (final (code, refusal) in [
+        ('anonymizer_blocked', PlaybackRefusal.proxyDetected),
+        ('cellular_geoblocked', PlaybackRefusal.wifiRequired),
+        ('no_cdm_specified', PlaybackRefusal.unsupportedDevice),
+      ]) {
+        final url =
+            'https://usher.ttvnw.net/api/channel/hls/$login.m3u8?sig=$code';
+        adapter.onGet(
+          url,
+          (server) => server.reply(403, [
+            {'error': 'Blocked', 'error_code': code, 'type': 'error'},
+          ]),
+        );
+        final details = await service.usherRefusalDetails(url);
+        expect(details?.refusal, refusal, reason: code);
+        expect(details?.reason, 'Blocked');
+      }
+      const geo = 'https://usher.ttvnw.net/api/channel/hls/$login.m3u8?sig=g';
+      adapter.onGet(
+        geo,
+        (server) => server.reply(403, [
+          {'error': 'Content Restricted In Region', 'error_code': 'x'},
+        ]),
+      );
+      expect((await service.usherRefusalDetails(geo))?.refusal, isNull);
+    });
+
     test('a playable or unreadable playlist gives no reason', () async {
       const ok = 'https://usher.ttvnw.net/api/channel/hls/a.m3u8?sig=x';
       const garbled = 'https://usher.ttvnw.net/api/channel/hls/b.m3u8?sig=x';
@@ -624,6 +652,41 @@ https://video-edge-1.ttvnw.net/chunked/index-live.m3u8
       await service.getUsherUrl(userLogin: login);
 
       expect(recorder.requests, hasLength(3));
+    });
+  });
+
+  group('qualityLadder', () {
+    const base = 'https://usher.ttvnw.net/api/channel/hls/streamer.m3u8';
+
+    test(
+      'asks usher for the withheld renditions too and reads bitrates',
+      () async {
+        adapter.onGet(
+          '$base?sig=x&include_unavailable=true',
+          (server) => server.reply(
+            200,
+            '#EXTM3U\n'
+            '#EXT-X-MEDIA:TYPE=VIDEO,GROUP-ID="720p60",NAME="720p60"\n'
+            '#EXT-X-STREAM-INF:BANDWIDTH=3422999,RESOLUTION=1280x720\n'
+            'https://example.test/720.m3u8\n',
+          ),
+        );
+
+        final ladder = await service.qualityLadder('$base?sig=x');
+        expect(ladder?.bitrateOf('720p60'), 3422999);
+      },
+    );
+
+    test('never fetches anything but usher, and a failure is null', () async {
+      expect(
+        await service.qualityLadder('https://evil.example/hls/a.m3u8'),
+        isNull,
+      );
+      adapter.onGet(
+        '$base?sig=y&include_unavailable=true',
+        (server) => server.reply(500, 'down'),
+      );
+      expect(await service.qualityLadder('$base?sig=y'), isNull);
     });
   });
 }

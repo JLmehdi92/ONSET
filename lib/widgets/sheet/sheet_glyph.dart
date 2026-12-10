@@ -52,6 +52,7 @@ enum SheetGlyphKind {
   cake,
   diamond,
   lock,
+  contrast,
 }
 
 /// The elements of each glyph: path data, `c:cx,cy,r` circles and
@@ -184,27 +185,15 @@ const Map<SheetGlyphKind, List<String>> _shapes = {
   ],
   SheetGlyphKind.diamond: ['M12 3l7.5 7.5L12 21 4.5 10.5z', 'M4.5 10.5h15'],
   SheetGlyphKind.lock: ['r:6,11,12,9,2', 'M9 11V8a3 3 0 0 1 6 0v3'],
+  SheetGlyphKind.contrast: ['c:12,12,8', 'M12 4v16', 'M12 8h4M12 12h6M12 16h4'],
 };
 
 /// Parsed once per glyph.
 final Map<SheetGlyphKind, Path> _cache = {};
 
 /// The 24 × 24 path of [kind].
-Path sheetGlyphPath(SheetGlyphKind kind) => _cache.putIfAbsent(kind, () {
-  final path = Path();
-  for (final shape in _shapes[kind]!) {
-    if (shape.startsWith('c:')) {
-      final v = shape.substring(2).split(',').map(double.parse).toList();
-      path.addPath(svgCircle(v[0], v[1], v[2]), Offset.zero);
-    } else if (shape.startsWith('r:')) {
-      final v = shape.substring(2).split(',').map(double.parse).toList();
-      path.addPath(svgRect(v[0], v[1], v[2], v[3], v[4]), Offset.zero);
-    } else {
-      path.addPath(parseSvgPath(shape), Offset.zero);
-    }
-  }
-  return path;
-});
+Path sheetGlyphPath(SheetGlyphKind kind) =>
+    _cache.putIfAbsent(kind, () => glyphPathOf(_shapes[kind]!));
 
 /// One of the sheet icons, stroked in [color].
 class SheetGlyph extends StatelessWidget {

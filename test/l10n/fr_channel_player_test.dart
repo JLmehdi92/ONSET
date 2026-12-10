@@ -8,7 +8,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/ivs_stats.dart';
+import 'package:onset/models/quality_ladder.dart';
 import 'package:onset/models/user.dart';
+import 'package:onset/models/vod.dart';
 import 'package:onset/screens/channel/channel_info.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/screens/channel/stores/channel_info_store.dart';
@@ -88,6 +90,12 @@ void main() {
     ).thenReturn(['Auto', '1080p60', '720p60', 'audio_only']);
     when(() => ivs.streamQuality).thenReturn('Auto');
     when(ivs.updateStreamQualities).thenAnswer((_) async {});
+    when(() => ivs.qualityLadder).thenReturn(
+      const QualityLadder(
+        bitrates: {'1080p60': 8967602, '720p60': 3422999},
+        unavailable: [UnavailableQuality(name: '1440p60', bitrate: 12000000)],
+      ),
+    );
     when(() => ivs.fillScreen).thenReturn(false);
     when(() => ivs.muted).thenReturn(false);
     when(() => ivs.volume).thenReturn(0.8);
@@ -120,6 +128,10 @@ void main() {
               offline: fakeOfflineChannel,
               settings: settings,
             ),
+            'offline with a broadcast': FakePlayer(
+              offline: fakeOfflineChannel,
+              settings: settings,
+            ),
           };
           for (final MapEntry(key: name, value: player) in players.entries) {
             for (final fullScreen in [false, true]) {
@@ -133,6 +145,19 @@ void main() {
                     videoStore: player,
                     chatStore: chat,
                     settingsStore: settings,
+                    latestBroadcast: name == 'offline with a broadcast'
+                        ? Vod(
+                            id: '1000000001',
+                            title: 'Partie de la veille',
+                            lengthSeconds: 3600,
+                            createdAt: DateTime.utc(2026, 11, 7),
+                            viewCount: 1,
+                            ownerId: '42',
+                            ownerLogin: 'streamer',
+                            ownerDisplayName: 'Streamer',
+                            type: VodType.archive,
+                          )
+                        : null,
                   ),
                   size,
                 ),
@@ -179,9 +204,28 @@ void main() {
         );
         expect(find.text(french.livePlayerAudioOnly), findsOneWidget);
         expect(
+          find.text('9,0\u00a0Mbit/s', skipOffstage: false),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            french.livePlayerQualityUnavailableBitrate(
+              bitrate: '12,0\u00a0Mbit/s',
+            ),
+            skipOffstage: false,
+          ),
+          findsOneWidget,
+        );
+        expect(
           find.text(french.liveCaptionsTrack(number: 2), skipOffstage: false),
           findsOneWidget,
         );
+        await tester.scrollUntilVisible(
+          find.text(french.livePlayerShareChannel),
+          120,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(find.text(french.livePlayerShareChannel), findsOneWidget);
         await expectFrenchThroughout(tester, 'settings sheet');
         await tester.pumpWidget(const SizedBox());
       });
@@ -501,6 +545,8 @@ void main() {
                   true,
                   () => ClipCreateException(failure),
                 ),
+            for (final reason in ClipIneligibility.values)
+              'refused, ${reason.name}': (true, null),
           };
           for (final MapEntry(key: name, value: (loggedIn, error))
               in cases.entries) {
@@ -529,6 +575,13 @@ void main() {
               broadcasterId: '42',
               isLoggedIn: () => loggedIn,
               pollInterval: const Duration(milliseconds: 100),
+              checkEligibility: () async => switch (name.split(', ')) {
+                ['refused', final reason] => ClipEligibilityRefusal(
+                  ClipIneligibility.values.byName(reason),
+                  requiredFollowMinutes: 4320,
+                ),
+                _ => null,
+              },
             );
             await pumpSheet(tester, store, size, scale);
             unawaited(store.start());

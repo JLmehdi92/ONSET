@@ -304,9 +304,6 @@ class SheetFrame extends StatelessWidget {
   final Widget child;
   final bool showHandle;
 
-  /// The handle's height with its padding (8 above, 4 below).
-  static const handleExtent = 16.0;
-
   @override
   Widget build(BuildContext context) {
     final colors = SheetColors.of(context);
@@ -660,11 +657,13 @@ class SheetStatusLine extends StatelessWidget {
     this.ok = true,
     this.padding = const EdgeInsets.fromLTRB(16, 6, 16, 0),
     this.minHeight = 30,
+    this.okGlyphColor,
   });
 
   final bool busy;
   final String? message;
   final bool ok;
+  final Color? okGlyphColor;
   final EdgeInsetsGeometry padding;
   final double minHeight;
 
@@ -696,7 +695,7 @@ class SheetStatusLine extends StatelessWidget {
                 ok ? SheetGlyphKind.check : SheetGlyphKind.warn,
                 size: 14,
                 strokeWidth: 2.2,
-                color: color,
+                color: ok ? okGlyphColor ?? color : color,
               ),
             ),
             Flexible(
@@ -887,12 +886,13 @@ class SheetChoicePill extends StatelessWidget {
                   onSelected!();
                 },
           child: Container(
-            height: large ? 36 : 30,
+            constraints: BoxConstraints(minHeight: large ? 36 : 30),
             padding: EdgeInsets.symmetric(horizontal: large ? 14 : 12),
             // Centred, yet as wide as its label: the container's own
             // alignment would stretch the pill across a Wrap's whole row.
             child: Align(
               widthFactor: 1,
+              heightFactor: 1,
               child: Text(
                 label,
                 maxLines: 1,
@@ -953,40 +953,48 @@ class OnsetDialog extends StatelessWidget {
         label: title,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 326),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: 12,
-              children: [
-                if (leading case final leading?)
-                  Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     spacing: 12,
                     children: [
-                      leading,
-                      Expanded(child: titleText),
+                      if (leading case final leading?)
+                        Row(
+                          spacing: 12,
+                          children: [
+                            leading,
+                            Expanded(child: titleText),
+                          ],
+                        )
+                      else
+                        titleText,
+                      if (message case final message?)
+                        Text(
+                          message,
+                          style: SheetText.body.copyWith(color: colors.body),
+                        ),
+                      ?content,
                     ],
-                  )
-                else
-                  titleText,
-                if (message case final message?)
-                  Text(
-                    message,
-                    style: SheetText.body.copyWith(color: colors.body),
-                  ),
-                ?content,
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Wrap(
-                    alignment: WrapAlignment.end,
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: actions,
                   ),
                 ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: actions,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1007,11 +1015,15 @@ class SheetTextField extends StatelessWidget {
     this.keyboardType,
     this.inputFormatters,
     this.onChanged,
+    this.onSubmitted,
     this.counter = false,
     this.hint,
     this.textStyle,
     this.fill,
+    this.maxLines = 1,
   });
+
+  final int maxLines;
 
   final TextEditingController controller;
 
@@ -1023,6 +1035,7 @@ class SheetTextField extends StatelessWidget {
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
 
   /// "n / max" under the field.
   final bool counter;
@@ -1048,6 +1061,9 @@ class SheetTextField extends StatelessWidget {
         ...?inputFormatters,
       ],
       onChanged: onChanged,
+      onSubmitted: onSubmitted,
+      maxLines: maxLines,
+      minLines: 1,
       cursorColor: accent,
       style:
           textStyle ?? SheetText.body.copyWith(color: colors.text, height: 1.2),

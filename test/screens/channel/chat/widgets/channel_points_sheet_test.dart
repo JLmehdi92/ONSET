@@ -4,11 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:onset/apis/twitch_points_service.dart';
+import 'package:onset/apis/twitch_tv_auth_service.dart';
+import 'package:onset/main.dart';
 import 'package:onset/models/community_points.dart';
 import 'package:onset/screens/channel/chat/widgets/channel_points_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/prediction_dialogs.dart';
 import 'package:onset/screens/channel/stores/channel_events_store.dart';
+import 'package:onset/screens/settings/stores/twitch_tv_session_store.dart';
 import 'package:onset/services/hermes_client.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
+import 'package:provider/provider.dart';
 
 class MockPointsService extends Mock implements TwitchPointsService {}
 
@@ -51,15 +56,19 @@ Prediction _prediction({String status = 'ACTIVE'}) => Prediction(
   ],
 );
 
+class _MockTvAuth extends Mock implements TwitchTvAuthService {}
+
 void main() {
   setUpAll(() => registerFallbackValue(_hydrate));
 
   late MockPointsService service;
   late ChannelEventsStore store;
   late CommunityPointsContext context;
+  late PredictionAccess access;
 
   setUp(() {
     service = MockPointsService();
+    access = const PredictionAccess(hasAcceptedTerms: true);
     context = const CommunityPointsContext();
     when(
       () => service.fetchContext(
@@ -84,6 +93,18 @@ void main() {
       ),
     ).thenAnswer((_) async => null);
     when(
+      () => service.fetchPredictionAccess(
+        eventId: any(named: 'eventId'),
+        authToken: any(named: 'authToken'),
+      ),
+    ).thenAnswer((_) async => access);
+    when(
+      () => service.acceptPredictionTerms(
+        temporaryBadgeEnabled: any(named: 'temporaryBadgeEnabled'),
+        authToken: any(named: 'authToken'),
+      ),
+    ).thenAnswer((_) async => null);
+    when(
       () => service.claimBonus(
         channelId: any(named: 'channelId'),
         claimId: any(named: 'claimId'),
@@ -100,7 +121,11 @@ void main() {
   });
 
   /// Shows the sheet for [points], loaded into the store as Twitch would.
-  Future<void> pump(WidgetTester tester, CommunityPointsContext points) async {
+  Future<void> pump(
+    WidgetTester tester,
+    CommunityPointsContext points, {
+    TwitchTvSessionStore? tvSession,
+  }) async {
     context = points;
     await store.refreshPoints();
     tester.view
@@ -108,9 +133,13 @@ void main() {
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: ChannelPointsSheet(points: points, store: store),
+      Provider<TwitchTvSessionStore?>.value(
+        value: tvSession,
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          home: Scaffold(
+            body: ChannelPointsSheet(points: points, store: store),
+          ),
         ),
       ),
     );
@@ -282,6 +311,34 @@ void main() {
       expect(find.textContaining('anti-bot check'), findsOneWidget);
     });
 
+    testWidgets('an integrity refusal offers to connect a Twitch session', (
+      tester,
+    ) async {
+      when(
+        () => service.redeemReward(
+          channelId: any(named: 'channelId'),
+          reward: any(named: 'reward'),
+          authToken: any(named: 'authToken'),
+          userInput: any(named: 'userInput'),
+        ),
+      ).thenAnswer((_) async => 'failed integrity check');
+      await pump(
+        tester,
+        const CommunityPointsContext(balance: 1000, rewards: [_hydrate]),
+        tvSession: TwitchTvSessionStore(
+          auth: _MockTvAuth(),
+          viewerId: () => '77',
+        ),
+      );
+
+      await tester.tap(find.text('Hydrate'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Redeem'));
+      await tester.pumpAndSettle();
+
+      expect(find.widgetWithText(SnackBarAction, 'Connect'), findsOneWidget);
+    });
+
     testWidgets('a channel without rewards says so', (tester) async {
       await pump(tester, const CommunityPointsContext(balance: 10));
 
@@ -348,9 +405,7 @@ void main() {
 
       expect(find.text('Collect bonus'), findsNothing);
       expect(
-        find.textContaining(
-          'Twitch’s anti-bot check blocks collecting the bonus',
-        ),
+        find.textContaining('Twitch’s anti-bot check refused the bonus'),
         findsOneWidget,
       );
     });
@@ -467,5 +522,208 @@ void main() {
       expect(find.text('Bet'), findsOneWidget);
       expect(betButton(tester).onPressed, isNull);
     });
+  });
+
+  group('prediction terms, spectators and moderators', () {
+    void verifyBet(int points) => verify(
+      () => service.makePrediction(
+        eventId: 'pred',
+        outcomeId: 'yes',
+        points: points,
+        authToken: 'tok',
+      ),
+    ).called(1);
+
+    void verifyNoBet() => verifyNever(
+      () => service.makePrediction(
+        eventId: any(named: 'eventId'),
+        outcomeId: any(named: 'outcomeId'),
+        points: any(named: 'points'),
+        authToken: any(named: 'authToken'),
+      ),
+    );
+
+    testWidgets('a first bet asks for the terms, then accepts them', (
+      tester,
+    ) async {
+      access = const PredictionAccess(hasAcceptedTerms: false);
+      await openBet(tester);
+      await tester.tap(find.text('Bet 10'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Predict “Yes” with 10 channel points?'),
+        findsOneWidget,
+      );
+      expect(find.text('Prediction terms'), findsOneWidget);
+      verifyNoBet();
+
+      await tester.tap(find.byKey(PredictionTermsDialog.acceptKey));
+      await tester.pumpAndSettle();
+
+      verify(
+        () => service.acceptPredictionTerms(
+          temporaryBadgeEnabled: true,
+          authToken: 'tok',
+        ),
+      ).called(1);
+      verifyBet(10);
+    });
+
+    testWidgets('going back from the terms bets nothing', (tester) async {
+      access = const PredictionAccess(hasAcceptedTerms: false);
+      await openBet(tester);
+      await tester.tap(find.text('Bet 10'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Go back'));
+      await tester.pumpAndSettle();
+
+      verifyNoBet();
+      verifyNever(
+        () => service.acceptPredictionTerms(
+          temporaryBadgeEnabled: any(named: 'temporaryBadgeEnabled'),
+          authToken: any(named: 'authToken'),
+        ),
+      );
+    });
+
+    testWidgets('a region-locked viewer predicts with 0 points', (
+      tester,
+    ) async {
+      access = const PredictionAccess(
+        hasAcceptedTerms: true,
+        restriction: PredictionRestriction.regionLocked,
+      );
+      await openBet(tester);
+
+      expect(find.text('BET ON'), findsNothing);
+      expect(find.text('Predict “Yes” with 0 channel points?'), findsOneWidget);
+      expect(
+        find.text(
+          'Viewers in your region can only predict without spending '
+          'channel points.',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(PredictionTermsDialog.acceptKey));
+      await tester.pumpAndSettle();
+
+      verifyBet(0);
+      expect(
+        find.text('You predicted “Yes” with 0 channel points.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a moderator confirms before betting', (tester) async {
+      access = const PredictionAccess(
+        hasAcceptedTerms: true,
+        restriction: PredictionRestriction.moderator,
+      );
+      await pump(
+        tester,
+        CommunityPointsContext(
+          balance: 1000,
+          predictions: [
+            Prediction(
+              id: 'pred',
+              title: 'Will he win?',
+              status: 'ACTIVE',
+              creatorId: '42',
+              outcomes: _prediction().outcomes,
+            ),
+          ],
+        ),
+      );
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('You’re taking part as a moderator'), findsOneWidget);
+      expect(
+        find.textContaining('The streamer created this prediction.'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('BET ON'), findsNothing);
+
+      await tester.tap(find.text('Yes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(PredictionModeratorDialog.acceptKey));
+      await tester.pumpAndSettle();
+      expect(find.text('BET ON'), findsOneWidget);
+    });
+
+    testWidgets('a terms refusal shows the terms and retries once', (
+      tester,
+    ) async {
+      var calls = 0;
+      when(
+        () => service.makePrediction(
+          eventId: any(named: 'eventId'),
+          outcomeId: any(named: 'outcomeId'),
+          points: any(named: 'points'),
+          authToken: any(named: 'authToken'),
+        ),
+      ).thenAnswer((_) async => calls++ == 0 ? 'MUST_ACCEPT_TOS' : null);
+      await openBet(tester);
+      await tester.tap(find.text('Bet 10'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Prediction terms'), findsOneWidget);
+      await tester.tap(find.byKey(PredictionTermsDialog.acceptKey));
+      await tester.pumpAndSettle();
+
+      expect(calls, 2);
+      expect(find.text('Done.'), findsOneWidget);
+    });
+
+    testWidgets('a named refusal is explained', (tester) async {
+      when(
+        () => service.makePrediction(
+          eventId: any(named: 'eventId'),
+          outcomeId: any(named: 'outcomeId'),
+          points: any(named: 'points'),
+          authToken: any(named: 'authToken'),
+        ),
+      ).thenAnswer((_) async => 'EVENT_MANAGER');
+      await openBet(tester);
+      await tester.tap(find.text('Bet 10'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Streamers can’t predict on their own channel.'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  test('who created a prediction, as the moderator step names it', () {
+    Prediction by(String? id, [String? name]) => Prediction(
+      id: 'p',
+      title: 't',
+      status: 'ACTIVE',
+      creatorId: id,
+      creatorName: name,
+    );
+
+    expect(
+      predictionCreatorOf(by('42'), channelId: '42', viewerId: '7'),
+      PredictionCreator.streamer,
+    );
+    expect(
+      predictionCreatorOf(by('7'), channelId: '42', viewerId: '7'),
+      PredictionCreator.self,
+    );
+    expect(
+      predictionCreatorOf(by('9', 'Mod'), channelId: '42', viewerId: '7'),
+      PredictionCreator.other,
+    );
+    expect(
+      predictionCreatorOf(by(null), channelId: '42'),
+      PredictionCreator.unknown,
+    );
   });
 }

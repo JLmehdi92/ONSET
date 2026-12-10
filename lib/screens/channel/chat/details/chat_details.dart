@@ -3,20 +3,30 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:onset/apis/twitch_community_service.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/main.dart';
 import 'package:onset/models/chat_rules.dart';
 import 'package:onset/models/irc.dart';
+import 'package:onset/models/live_together.dart';
+import 'package:onset/screens/channel/channel.dart';
 import 'package:onset/screens/channel/chat/details/chat_mode_controls.dart';
 import 'package:onset/screens/channel/chat/details/chat_modes.dart';
 import 'package:onset/screens/channel/chat/details/chat_users_list.dart';
 import 'package:onset/screens/channel/chat/details/stores/chat_details_store.dart';
+import 'package:onset/screens/channel/chat/mod_tools/widgets/mod_tools_sheet.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
+import 'package:onset/screens/channel/chat/widgets/chat_badge_sheet.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_rules_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/live_together.dart';
+import 'package:onset/screens/channel/chat/widgets/shared_chat_banner.dart';
 import 'package:onset/screens/settings/settings.dart';
+import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/common_utils.dart';
+import 'package:onset/utils/context_extensions.dart';
 import 'package:onset/utils/twitch_links.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
@@ -24,6 +34,7 @@ import 'package:onset/widgets/onset_scrollbar.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
 import 'package:onset/widgets/twitch_web_page.dart';
+import 'package:provider/provider.dart';
 
 /// Opens the chat's details ("⋯" beside the points, or a tablet's chat
 /// header).
@@ -40,6 +51,96 @@ Future<void> showChatDetails(
     onAddChat: onAddChat,
   ),
 );
+
+List<Widget> chatPreferenceRows(BuildContext context, SettingsStore settings) {
+  final l = context.l10n;
+  return [
+    SheetSectionLabel(l.chatDetailsPreferences),
+    ChatPreferenceSwitch(
+      glyph: SheetGlyphKind.emote,
+      label: l.settingsAnimateEmotes,
+      read: () => settings.animateEmotes,
+      write: (value) => settings.animateEmotes = value,
+    ),
+    ChatPreferenceSwitch(
+      glyph: SheetGlyphKind.videos,
+      label: l.settingsShowGifs,
+      read: () => settings.showGifs,
+      write: (value) => settings.showGifs = value,
+    ),
+    ChatPreferenceSwitch(
+      glyph: SheetGlyphKind.videos,
+      label: l.settingsAnimatedGifs,
+      read: () => settings.animateGifs,
+      write: (value) => settings.animateGifs = value,
+      enabled: () => settings.showGifs,
+    ),
+    ChatPreferenceSwitch(
+      glyph: SheetGlyphKind.filter,
+      label: l.chatDetailsHideOffensive,
+      read: () => settings.chatFiltersEnabled,
+      write: (value) => settings.chatFiltersEnabled = value,
+    ),
+    ChatPreferenceSwitch(
+      glyph: SheetGlyphKind.palette,
+      label: l.settingsReadableNameColors,
+      read: () => settings.readableNameColors || settings.increaseChatContrast,
+      write: (value) => settings.readableNameColors = value,
+      enabled: () => !settings.increaseChatContrast,
+      detail: () => settings.increaseChatContrast
+          ? l.settingsReadableNameColorsLocked
+          : null,
+    ),
+    ChatPreferenceSwitch(
+      glyph: SheetGlyphKind.contrast,
+      label: l.settingsIncreaseChatContrast,
+      read: () => settings.increaseChatContrast,
+      write: (value) => settings.increaseChatContrast = value,
+    ),
+  ];
+}
+
+class ChatPreferenceSwitch extends StatelessWidget {
+  const ChatPreferenceSwitch({
+    super.key,
+    required this.glyph,
+    required this.label,
+    required this.read,
+    required this.write,
+    this.enabled,
+    this.detail,
+  });
+
+  final SheetGlyphKind glyph;
+  final String label;
+  final bool Function() read;
+  final ValueChanged<bool> write;
+  final bool Function()? enabled;
+  final String? Function()? detail;
+
+  @override
+  Widget build(BuildContext context) => Observer(
+    builder: (context) {
+      final on = read();
+      final active = enabled?.call() ?? true;
+      void toggle(bool value) => write(value);
+      return MergeSemantics(
+        child: SheetRow(
+          glyph: glyph,
+          label: label,
+          detail: detail?.call(),
+          trailing: OnsetSwitch(value: on, onChanged: active ? toggle : null),
+          onTap: active
+              ? () {
+                  HapticFeedback.selectionClick();
+                  toggle(!on);
+                }
+              : null,
+        ),
+      );
+    },
+  );
+}
 
 /// The views of the chat's details: the menu, and what opens in place of
 /// it (a back chevron returns to the menu).
@@ -93,6 +194,70 @@ class _ChatDetailsState extends State<ChatDetails> {
   late final _scrollController = ScrollController();
 
   var _view = ChatDetailsView.menu;
+
+  LiveTogether? _liveTogether;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_readLiveTogether());
+  }
+
+  Future<void> _readLiveTogether() async {
+    final service = context.read<TwitchCommunityService?>();
+    if (service == null) return;
+    final store = widget.chatStore;
+    final roster = await loadLiveTogether(
+      guestStar: () => service.getGuestStarSession(channelId: store.channelId),
+      costream: () => service.getCostreamers(channelLogin: store.channelName),
+    );
+    if (mounted && roster != null) setState(() => _liveTogether = roster);
+  }
+
+  void _openBadges() {
+    final community = context.read<TwitchCommunityService?>();
+    final actions = context.read<TwitchViewerActionsService?>();
+    final channelId = widget.chatStore.channelId;
+    String token() => context.authStore.twitchWebToken ?? '';
+    showOnsetSheet<void>(
+      context: context,
+      builder: (_) => ChatBadgeSheet(
+        load: () async => community?.getChatIdentity(
+          channelId: channelId,
+          authToken: token(),
+        ),
+        select: (scope, badge) async =>
+            await actions?.selectBadge(
+              scope: scope,
+              channelId: channelId,
+              authToken: token(),
+              badge: badge,
+            ) ??
+            ViewerActionOutcome.failed,
+        setFlairHidden: (hidden) async =>
+            await actions?.setSubFlairHidden(
+              hidden: hidden,
+              authToken: token(),
+            ) ??
+            ViewerActionOutcome.failed,
+      ),
+    );
+  }
+
+  void _openLiveTogether(LiveTogetherMember member) {
+    final navigator = Navigator.of(context);
+    navigator.pop();
+    navigator.pushReplacement(
+      MaterialPageRoute(
+        settings: const RouteSettings(name: VideoChat.routeName),
+        builder: (context) => VideoChat(
+          userId: member.id,
+          userName: member.displayName,
+          userLogin: member.login,
+        ),
+      ),
+    );
+  }
 
   bool _isRefreshingAssets = false;
   bool _showRefreshSuccess = false;
@@ -293,6 +458,14 @@ class _ChatDetailsState extends State<ChatDetails> {
         // Read in the observer: the menu follows a login while it is open.
         final loggedIn = store.auth.isLoggedIn;
         final children = [
+          LiveTogetherStrip(
+            roster: _liveTogether,
+            channelId: store.channelId,
+            onOpen: _openLiveTogether,
+          ),
+          if (store.sharedChatPartners case final partners
+              when partners.isNotEmpty)
+            SharedChatStrip(channels: partners),
           if (_hasActiveModes())
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -350,6 +523,14 @@ class _ChatDetailsState extends State<ChatDetails> {
             ),
           if (loggedIn)
             SheetRow(
+              key: const ValueKey('chat-badge-row'),
+              glyph: SheetGlyphKind.star,
+              label: context.l10n.chatBadgeTitle,
+              end: SheetRowEnd.chevron,
+              onTap: _openBadges,
+            ),
+          if (loggedIn)
+            SheetRow(
               glyph: SheetGlyphKind.coin,
               label: context.l10n.chatDetailsPointsPollsPredictions,
               detail: context.l10n.chatDetailsOpensTwitchChat,
@@ -395,6 +576,14 @@ class _ChatDetailsState extends State<ChatDetails> {
                 },
               ),
             ],
+          if (store.canModerate)
+            SheetRow(
+              glyph: SheetGlyphKind.flag,
+              label: context.l10n.modToolsTitle,
+              detail: context.l10n.modToolsEntryDetail,
+              end: SheetRowEnd.chevron,
+              onTap: () => showModTools(context, store),
+            ),
           if (store.canModerate)
             SheetRow(
               glyph: SheetGlyphKind.shield,
@@ -455,6 +644,7 @@ class _ChatDetailsState extends State<ChatDetails> {
               );
             },
           ),
+          ...chatPreferenceRows(context, store.settings),
           SheetRow(
             glyph: SheetGlyphKind.settings,
             label: context.l10n.settingsTitle,

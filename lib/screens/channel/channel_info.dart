@@ -16,6 +16,7 @@ import 'package:onset/theme.dart';
 import 'package:onset/utils/common_utils.dart';
 import 'package:onset/utils/context_extensions.dart';
 import 'package:onset/utils/twitch_links.dart';
+import 'package:onset/widgets/follow/follow_flow.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/press_scale.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
@@ -501,9 +502,6 @@ class _RingedPicture extends StatelessWidget {
   }
 }
 
-/// "Follow" (signal) or "Following" (raised): the channel on twitch.tv,
-/// since the app has no follow of its own; the state is read again when
-/// the viewer comes back.
 class FollowButton extends StatelessWidget {
   const FollowButton({
     super.key,
@@ -520,13 +518,22 @@ class FollowButton extends StatelessWidget {
   final double height;
   final double fontSize;
 
-  Future<void> _open(BuildContext context) async {
-    await TwitchWebPage.open(
+  Future<void> _toggle(BuildContext context) async {
+    final now = await FollowFlow.toggle(
       context,
-      title: name,
-      url: Uri.https('www.twitch.tv', '/${login.toLowerCase()}'),
+      target: FollowTarget.channel,
+      id: info.channelId,
+      name: name,
+      following: info.following.value,
+      onChanged: (now) => info.following.value = now,
     );
-    info.refresh();
+    if (now == true && context.mounted) {
+      await FollowFlow.suggestAfterFollowing(
+        context,
+        channelId: info.channelId,
+        name: name,
+      );
+    }
   }
 
   /// A login twitch.tv takes (the check of [twitchSubscribeUrl]): anything
@@ -537,56 +544,59 @@ class FollowButton extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!_login.hasMatch(login.toLowerCase())) return const SizedBox.shrink();
     final colors = FeedColors.of(context);
-    return ValueListenableBuilder<bool?>(
-      valueListenable: info.following,
-      builder: (context, following, _) {
-        final follows = following ?? false;
-        final style = TextStyle(
-          fontFamily: OnsetTokens.bodyFamily,
-          fontSize: fontSize,
-          fontWeight: follows ? FontWeight.w600 : FontWeight.w700,
-        );
-        return Tooltip(
-          message: follows
-              ? context.l10n.channelFollowingTooltip(name: name)
-              : context.l10n.channelFollowTooltip(name: name),
-          child: PressScale(
-            child: follows
-                ? OutlinedButton(
-                    onPressed: () => _open(context),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: colors.text,
-                      backgroundColor: colors.raised,
-                      minimumSize: Size(0, height),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: height > 36 ? 18 : 16,
+    return FollowPendingGate(
+      id: info.channelId,
+      child: ValueListenableBuilder<bool?>(
+        valueListenable: info.following,
+        builder: (context, following, _) {
+          final follows = following ?? false;
+          final style = TextStyle(
+            fontFamily: OnsetTokens.bodyFamily,
+            fontSize: fontSize,
+            fontWeight: follows ? FontWeight.w600 : FontWeight.w700,
+          );
+          return Tooltip(
+            message: follows
+                ? context.l10n.channelFollowingTooltip(name: name)
+                : context.l10n.channelFollowTooltip(name: name),
+            child: PressScale(
+              child: follows
+                  ? OutlinedButton(
+                      onPressed: () => _toggle(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.text,
+                        backgroundColor: colors.raised,
+                        minimumSize: Size(0, height),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: height > 36 ? 18 : 16,
+                        ),
+                        side: BorderSide(
+                          color: colors.pillBorder,
+                          width: OnsetTokens.hairlineWidth,
+                        ),
+                        shape: const StadiumBorder(),
+                        textStyle: style,
                       ),
-                      side: BorderSide(
-                        color: colors.pillBorder,
-                        width: OnsetTokens.hairlineWidth,
+                      child: OneLineLabel(context.l10n.channelFollowing),
+                    )
+                  : FilledButton(
+                      onPressed: () => _toggle(context),
+                      style: FilledButton.styleFrom(
+                        foregroundColor: OnsetTokens.backgroundDark,
+                        backgroundColor: context.onsetColors.live,
+                        minimumSize: Size(0, height),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: height > 36 ? 18 : 16,
+                        ),
+                        shape: const StadiumBorder(),
+                        textStyle: style,
                       ),
-                      shape: const StadiumBorder(),
-                      textStyle: style,
+                      child: OneLineLabel(context.l10n.channelFollow),
                     ),
-                    child: OneLineLabel(context.l10n.channelFollowing),
-                  )
-                : FilledButton(
-                    onPressed: () => _open(context),
-                    style: FilledButton.styleFrom(
-                      foregroundColor: OnsetTokens.backgroundDark,
-                      backgroundColor: context.onsetColors.live,
-                      minimumSize: Size(0, height),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: height > 36 ? 18 : 16,
-                      ),
-                      shape: const StadiumBorder(),
-                      textStyle: style,
-                    ),
-                    child: OneLineLabel(context.l10n.channelFollow),
-                  ),
-          ),
-        );
-      },
+            ),
+          );
+        },
+      ),
     );
   }
 }

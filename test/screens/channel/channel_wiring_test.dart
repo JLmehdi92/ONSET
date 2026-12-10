@@ -176,7 +176,8 @@ void main() {
       code,
       contains(
         'void_cycleLandscapeChatMode(){HapticFeedback.lightImpact();'
-        '_chatCycle.next();}',
+        '_chatCycle.next();'
+        'announce(context,_chatCycle.current.label(context.l10n));}',
       ),
     );
     expect(count('_cycleLandscapeChatMode'), 3);
@@ -194,5 +195,40 @@ void main() {
     // Portrait ends it; leaving the screen stops it.
     expect(code, contains('if(context.isPortrait)_chatCycle.reset();'));
     expect(code, contains('_chatCycle.dispose();'));
+  });
+
+  test('opening a sheet never rebuilds the whole screen', () {
+    expect(count('ModalRoute.of('), 1);
+    expect(
+      code,
+      contains('Builder(builder:(context){_route=ModalRoute.of(context);'),
+    );
+  });
+
+  test('the PiP swipe redraws only the video, never the whole screen', () {
+    final start = code.indexOf('void_handlePipDragStart(');
+    final end = code.indexOf('void_scheduleSystemUiModeSync(');
+    expect(start, greaterThan(0));
+    expect(end, greaterThan(start));
+    expect(code.substring(start, end), isNot(contains('setState(')));
+    expect(code, contains('animation:_pipDrag,'));
+  });
+
+  test('the overlay chat is built in full screen only', () {
+    expect(
+      code,
+      contains('if(settingsStore.showVideo&&settingsStore.fullScreen){'),
+    );
+    expect(
+      code,
+      contains(
+        'builder:(_)=>OverlayChatFrame(width:width,placement:placement,'
+        'showHandles:_videoStore.overlayVisible,',
+      ),
+    );
+  });
+
+  test('the bar height is read under the top overlay only', () {
+    expect(code, contains('Observer(builder:(_)=>ChannelChatTopOverlay('));
   });
 }

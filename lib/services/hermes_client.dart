@@ -139,6 +139,7 @@ class HermesClient {
     try {
       final channel = _connect(url);
       _channel = channel;
+      channel.ready.ignore();
 
       _socketSubscription = channel.stream.listen(
         _onFrame,
@@ -200,9 +201,7 @@ class HermesClient {
       'id': _newId(),
       'type': 'unsubscribe',
       'timestamp': _timestamp(),
-      'unsubscribe': {
-        'id': subscriptionId,
-      },
+      'unsubscribe': {'id': subscriptionId},
     });
   }
 
@@ -374,11 +373,19 @@ class HermesClient {
     final topic = _subscriptionTopics[message.subscriptionId];
     if (topic == null) return;
 
+    final payload = message.notificationPayload;
+    if (payload == null) return;
     final type = message.payloadType;
-    if (type == null) return;
+    if (type == null && !HermesTopics.sendsUntypedPayloads(topic)) return;
 
     _events.add(
-      HermesEvent(topic: topic, type: type, data: message.payloadData ?? {}),
+      HermesEvent(
+        topic: topic,
+        type: type ?? '',
+        data: type == null || HermesTopics.sendsFlatPayloads(topic)
+            ? payload
+            : message.payloadData ?? {},
+      ),
     );
   }
 
@@ -410,7 +417,7 @@ class HermesClient {
     // that Hermes drops would come back in lockstep.
     final base = min(
       _maxBackoff.inMilliseconds,
-      500 * pow(2, _reconnectAttempts).toInt(),
+      500 * pow(2, min(_reconnectAttempts, 7)).toInt(),
     );
     final delay = Duration(
       milliseconds: base ~/ 2 + _random.nextInt(base ~/ 2 + 1),

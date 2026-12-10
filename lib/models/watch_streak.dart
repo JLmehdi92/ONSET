@@ -13,6 +13,37 @@ enum WatchStreakState {
   none,
 }
 
+enum WatchStreakChange { recovered, expired }
+
+WatchStreakChange? watchStreakChange(WatchStreak? before, WatchStreak? after) {
+  if (before == null ||
+      after == null ||
+      before.state != WatchStreakState.suspended) {
+    return null;
+  }
+  if (after.state == WatchStreakState.none || after.value < before.value) {
+    return WatchStreakChange.expired;
+  }
+  if (after.state == WatchStreakState.active) {
+    return WatchStreakChange.recovered;
+  }
+  return null;
+}
+
+String watchStreakChangeText(
+  WatchStreakChange change, {
+  required WatchStreak? streak,
+  AppLocalizations? l,
+}) {
+  final words = l ?? L10n.current;
+  return switch (change) {
+    WatchStreakChange.recovered => words.streakRecovered(
+      count: streak?.value ?? 0,
+    ),
+    WatchStreakChange.expired => words.streakExpired,
+  };
+}
+
 /// What the channel points panel says about the streak.
 typedef WatchStreakCopy = ({String title, String? subtitle});
 
@@ -37,6 +68,8 @@ class WatchStreak {
   /// The milestone was just reached (Twitch offers to share it in chat).
   final bool canShare;
 
+  final String? milestoneId;
+
   const WatchStreak({
     required this.value,
     this.threshold,
@@ -44,7 +77,17 @@ class WatchStreak {
     this.state = WatchStreakState.active,
     this.expiresAt,
     this.canShare = false,
+    this.milestoneId,
   });
+
+  WatchStreak shared() => WatchStreak(
+    value: value,
+    threshold: threshold,
+    pointsBonus: pointsBonus,
+    state: state,
+    expiresAt: expiresAt,
+    milestoneId: milestoneId,
+  );
 
   /// The streak in a `WatchStreakMilestoneQuery` answer, or null when there
   /// is none to show: an error (integrity included), no signed-in viewer, no
@@ -77,6 +120,10 @@ class WatchStreak {
       },
       expiresAt: expiresAt is String ? DateTime.tryParse(expiresAt) : null,
       canShare: milestone['shareStatus'] == 'CAN_SHARE',
+      milestoneId: switch (milestone['id']) {
+        final String id when id.isNotEmpty && id.length <= 128 => id,
+        _ => null,
+      },
     );
   }
 

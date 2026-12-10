@@ -9,6 +9,14 @@ part of 'search_store.dart';
 // ignore_for_file: non_constant_identifier_names, unnecessary_brace_in_string_interps, unnecessary_lambdas, prefer_expression_function_bodies, lines_longer_than_80_chars, avoid_as, avoid_annotating_with_dynamic, no_leading_underscores_for_local_identifiers
 
 mixin _$SearchStore on SearchStoreBase, Store {
+  Computed<bool>? _$hasQueryComputed;
+
+  @override
+  bool get hasQuery => (_$hasQueryComputed ??= Computed<bool>(
+    () => super.hasQuery,
+    name: 'SearchStoreBase.hasQuery',
+  )).value;
+
   late final _$_searchTextAtom = Atom(
     name: 'SearchStoreBase._searchText',
     context: context,
@@ -129,6 +137,46 @@ mixin _$SearchStore on SearchStoreBase, Store {
     });
   }
 
+  late final _$_relatedLivesAtom = Atom(
+    name: 'SearchStoreBase._relatedLives',
+    context: context,
+  );
+
+  List<StreamTwitch> get relatedLives {
+    _$_relatedLivesAtom.reportRead();
+    return super._relatedLives;
+  }
+
+  @override
+  List<StreamTwitch> get _relatedLives => relatedLives;
+
+  @override
+  set _relatedLives(List<StreamTwitch> value) {
+    _$_relatedLivesAtom.reportWrite(value, super._relatedLives, () {
+      super._relatedLives = value;
+    });
+  }
+
+  late final _$_suggestionsAtom = Atom(
+    name: 'SearchStoreBase._suggestions',
+    context: context,
+  );
+
+  List<SearchSuggestion> get suggestions {
+    _$_suggestionsAtom.reportRead();
+    return super._suggestions;
+  }
+
+  @override
+  List<SearchSuggestion> get _suggestions => suggestions;
+
+  @override
+  set _suggestions(List<SearchSuggestion> value) {
+    _$_suggestionsAtom.reportWrite(value, super._suggestions, () {
+      super._suggestions = value;
+    });
+  }
+
   late final _$initAsyncAction = AsyncAction(
     'SearchStoreBase.init',
     context: context,
@@ -145,12 +193,36 @@ mixin _$SearchStore on SearchStoreBase, Store {
   );
 
   @override
+  void clearSuggestions() {
+    final _$actionInfo = _$SearchStoreBaseActionController.startAction(
+      name: 'SearchStoreBase.clearSuggestions',
+    );
+    try {
+      return super.clearSuggestions();
+    } finally {
+      _$SearchStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
   void onSearchTextChanged(String query) {
     final _$actionInfo = _$SearchStoreBaseActionController.startAction(
       name: 'SearchStoreBase.onSearchTextChanged',
     );
     try {
       return super.onSearchTextChanged(query);
+    } finally {
+      _$SearchStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void searchFor(String query) {
+    final _$actionInfo = _$SearchStoreBaseActionController.startAction(
+      name: 'SearchStoreBase.searchFor',
+    );
+    try {
+      return super.searchFor(query);
     } finally {
       _$SearchStoreBaseActionController.endAction(_$actionInfo);
     }
@@ -195,7 +267,7 @@ mixin _$SearchStore on SearchStoreBase, Store {
   @override
   String toString() {
     return '''
-
+hasQuery: ${hasQuery}
     ''';
   }
 }

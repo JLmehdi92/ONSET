@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:mobx/mobx.dart';
@@ -9,6 +10,7 @@ import 'package:onset/apis/seventv_api.dart';
 import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/apis/twitch_chat_history_service.dart';
 import 'package:onset/apis/twitch_chat_rules_service.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/models/irc.dart';
 import 'package:onset/models/user.dart';
 import 'package:onset/screens/channel/chat/details/stores/chat_details_store.dart';
@@ -117,6 +119,8 @@ abstract class ChatTabsStoreBase with Store {
   /// loaded from Twitch without it).
   final TwitchChatHistoryService? chatHistoryService;
 
+  final TwitchViewerActionsService? viewerActionsService;
+
   /// The list of open chat tabs.
   @readonly
   var _tabs = ObservableList<ChatTabInfo>();
@@ -161,6 +165,8 @@ abstract class ChatTabsStoreBase with Store {
   /// instead of reacting to each per-tab ObservableList mutation.
   @readonly
   var _mergedRenderedMessages = <MergedMessage>[];
+
+  var _mergedRenderedStates = <(Command, String?)>[];
 
   /// Timer that drives merged message rendering at a fixed cadence.
   Timer? _mergedRenderTimer;
@@ -270,7 +276,26 @@ abstract class ChatTabsStoreBase with Store {
   @action
   void _refreshMergedMessages() {
     if (!_mergedAutoScroll) return;
-    _mergedRenderedMessages = _computeRecentMergedMessages();
+    final next = _computeRecentMergedMessages();
+    final states = [
+      for (final m in next)
+        (m.ircMessage.command, m.ircMessage.tags['ban-duration']),
+    ];
+    final previous = _mergedRenderedMessages;
+    if (next.length == previous.length &&
+        listEquals(states, _mergedRenderedStates)) {
+      var same = true;
+      for (var i = 0; i < next.length; i++) {
+        if (!identical(next[i].ircMessage, previous[i].ircMessage) ||
+            !identical(next[i].chatStore, previous[i].chatStore)) {
+          same = false;
+          break;
+        }
+      }
+      if (same) return;
+    }
+    _mergedRenderedStates = states;
+    _mergedRenderedMessages = next;
   }
 
   /// Count of new messages since the user scrolled up (for "N new messages").
@@ -314,6 +339,7 @@ abstract class ChatTabsStoreBase with Store {
     this.listenEvents,
     this.chatRulesService,
     this.chatHistoryService,
+    this.viewerActionsService,
   }) {
     // Enable wakelock once for all chat tabs
     if (settingsStore.keepScreenAwake) {
@@ -363,6 +389,7 @@ abstract class ChatTabsStoreBase with Store {
       twitchApi: twitchApi,
       whispers: whisperStore,
       chatHistory: chatHistoryService,
+      viewerActions: viewerActionsService,
       listenEvents: listenEvents,
       chatRules: switch (chatRulesService) {
         final service? => ChatRulesStore(

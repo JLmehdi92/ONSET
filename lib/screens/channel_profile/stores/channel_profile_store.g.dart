@@ -24,6 +24,86 @@ mixin _$ChannelProfileStore on ChannelProfileStoreBase, Store {
     name: 'ChannelProfileStoreBase.displayName',
   )).value;
 
+  late final _$_collectionsAtom = Atom(
+    name: 'ChannelProfileStoreBase._collections',
+    context: context,
+  );
+
+  List<VideoCollection> get collections {
+    _$_collectionsAtom.reportRead();
+    return super._collections;
+  }
+
+  @override
+  List<VideoCollection> get _collections => collections;
+
+  @override
+  set _collections(List<VideoCollection> value) {
+    _$_collectionsAtom.reportWrite(value, super._collections, () {
+      super._collections = value;
+    });
+  }
+
+  late final _$_scheduleExtrasAtom = Atom(
+    name: 'ChannelProfileStoreBase._scheduleExtras',
+    context: context,
+  );
+
+  ScheduleExtras get scheduleExtras {
+    _$_scheduleExtrasAtom.reportRead();
+    return super._scheduleExtras;
+  }
+
+  @override
+  ScheduleExtras get _scheduleExtras => scheduleExtras;
+
+  @override
+  set _scheduleExtras(ScheduleExtras value) {
+    _$_scheduleExtrasAtom.reportWrite(value, super._scheduleExtras, () {
+      super._scheduleExtras = value;
+    });
+  }
+
+  late final _$_trailerAtom = Atom(
+    name: 'ChannelProfileStoreBase._trailer',
+    context: context,
+  );
+
+  ChannelTrailer? get trailer {
+    _$_trailerAtom.reportRead();
+    return super._trailer;
+  }
+
+  @override
+  ChannelTrailer? get _trailer => trailer;
+
+  @override
+  set _trailer(ChannelTrailer? value) {
+    _$_trailerAtom.reportWrite(value, super._trailer, () {
+      super._trailer = value;
+    });
+  }
+
+  late final _$_teamsAtom = Atom(
+    name: 'ChannelProfileStoreBase._teams',
+    context: context,
+  );
+
+  List<Team> get teams {
+    _$_teamsAtom.reportRead();
+    return super._teams;
+  }
+
+  @override
+  List<Team> get _teams => teams;
+
+  @override
+  set _teams(List<Team> value) {
+    _$_teamsAtom.reportWrite(value, super._teams, () {
+      super._teams = value;
+    });
+  }
+
   late final _$_profileAtom = Atom(
     name: 'ChannelProfileStoreBase._profile',
     context: context,
@@ -141,6 +221,26 @@ mixin _$ChannelProfileStore on ChannelProfileStoreBase, Store {
   set _error(Object? value) {
     _$_errorAtom.reportWrite(value, super._error, () {
       super._error = value;
+    });
+  }
+
+  late final _$_isParticipatingDjAtom = Atom(
+    name: 'ChannelProfileStoreBase._isParticipatingDj',
+    context: context,
+  );
+
+  bool get isParticipatingDj {
+    _$_isParticipatingDjAtom.reportRead();
+    return super._isParticipatingDj;
+  }
+
+  @override
+  bool get _isParticipatingDj => isParticipatingDj;
+
+  @override
+  set _isParticipatingDj(bool value) {
+    _$_isParticipatingDjAtom.reportWrite(value, super._isParticipatingDj, () {
+      super._isParticipatingDj = value;
     });
   }
 

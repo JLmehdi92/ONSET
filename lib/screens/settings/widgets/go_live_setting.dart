@@ -4,6 +4,7 @@ import 'package:onset/screens/settings/widgets/settings_list_switch.dart';
 import 'package:onset/services/go_live/go_live.dart';
 import 'package:onset/services/go_live/go_live_worker.dart';
 import 'package:onset/services/telemetry.dart';
+import 'package:onset/widgets/notification_permission_prompt.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
 
@@ -85,7 +86,13 @@ class _GoLiveSettingState extends State<GoLiveSetting> {
     });
     try {
       if (on) {
-        if (!await widget.platform.requestPermission()) {
+        final consent = await askNotificationPermission(
+          context,
+          allowed: widget.platform.allowed,
+          request: widget.platform.requestPermission,
+        );
+        if (consent == NotificationConsent.dismissed) return;
+        if (consent == NotificationConsent.refused) {
           _problem = _GoLiveProblem.refused;
           return;
         }
@@ -201,13 +208,44 @@ class _GoLiveBellTileState extends State<GoLiveBellTile> {
       if (mounted) setState(() {});
     }
 
-    // The row with a switch (as in the user card's "More").
-    return MergeSemantics(
-      child: SheetRow(
-        glyph: SheetGlyphKind.bell,
-        label: context.l10n.goLiveBell(name: widget.name),
-        onTap: () => change(!on),
-        trailing: OnsetSwitch(value: on, onChanged: change),
+    final colors = SheetColors.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 14,
+            children: [
+              SheetGlyph(SheetGlyphKind.bell, color: colors.text),
+              Expanded(
+                child: Text(
+                  context.l10n.goLiveBellLevelTitle(name: widget.name),
+                  style: SheetText.body.copyWith(color: colors.text),
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              SheetChoicePill(
+                key: const ValueKey('bell-all'),
+                label: context.l10n.goLiveBellAll,
+                selected: on,
+                onSelected: () => on ? null : change(true),
+              ),
+              SheetChoicePill(
+                key: const ValueKey('bell-none'),
+                label: context.l10n.goLiveBellNone,
+                selected: !on,
+                onSelected: () => on ? change(false) : null,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

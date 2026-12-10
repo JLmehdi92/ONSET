@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:onset/apis/base_api_client.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/models/hype_train.dart';
+import 'package:onset/models/pinata.dart';
 
 /// A GQL error answered for a hype train request.
 class HypeTrainApiException extends ApiException {
@@ -44,7 +45,6 @@ final class HtOngoingSnapshot extends HypeTrainSnapshot {
 class TwitchHypeTrainService extends BaseApiClient {
   TwitchHypeTrainService(Dio dio) : super(dio, '');
 
-  static const _gqlUrl = 'https://gql.twitch.tv/gql';
   static final _channelId = RegExp(r'^[0-9]{1,20}$');
 
   static const _reward =
@@ -220,6 +220,23 @@ class TwitchHypeTrainService extends BaseApiClient {
     }
   }
 
+  static const _pinataQuery =
+      'query GetOngoingPinata(\$channelID: ID!) { user(id: \$channelID) { id '
+      'channel { id hypeTrain { execution { id isActive endedAt expiresAt '
+      'variantTrainDetails { __typename ... on PinataTrainDetails { id '
+      'deteriorationStage } } self { isEligibleForRewards } } } } } }';
+
+  Future<PinataState?> getOngoingPinata(String channelId) async {
+    try {
+      final data = await _gql('GetOngoingPinata', _pinataQuery, {
+        'channelID': normalizeChannelId(channelId),
+      });
+      return PinataState.fromBody({'data': data});
+    } on Object {
+      return null;
+    }
+  }
+
   /// The map at [keys] below [map], or null.
   static Map? _path(Map map, List<String> keys) {
     Map? current = map;
@@ -236,7 +253,7 @@ class TwitchHypeTrainService extends BaseApiClient {
     JsonMap variables,
   ) async {
     final Object? body = await post<dynamic>(
-      _gqlUrl,
+      kTwitchGqlUrl,
       headers: {'Client-ID': kTwitchWebClientId},
       data: {
         'operationName': operationName,

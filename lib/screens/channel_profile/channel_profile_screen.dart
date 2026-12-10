@@ -1,20 +1,27 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:mobx/mobx.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/channel_profile.dart';
+import 'package:onset/models/clip.dart';
 import 'package:onset/models/user.dart';
+import 'package:onset/models/video_collection.dart';
 import 'package:onset/models/vod.dart';
 import 'package:onset/screens/channel/channel.dart';
 import 'package:onset/screens/channel/stores/channel_info_store.dart';
 import 'package:onset/screens/channel_profile/stores/channel_profile_store.dart';
+import 'package:onset/screens/channel_profile/team_screen.dart';
 import 'package:onset/screens/channel_profile/widgets/profile_about_tab.dart';
+import 'package:onset/screens/channel_profile/widgets/profile_collections_tab.dart';
 import 'package:onset/screens/channel_profile/widgets/profile_header.dart';
 import 'package:onset/screens/channel_profile/widgets/profile_home_tab.dart';
 import 'package:onset/screens/channel_profile/widgets/profile_live_card.dart';
 import 'package:onset/screens/channel_profile/widgets/profile_parts.dart';
+import 'package:onset/screens/channel_profile/widgets/profile_recaps_shelf.dart';
 import 'package:onset/screens/channel_profile/widgets/profile_schedule_tab.dart';
 import 'package:onset/screens/channel_profile/widgets/profile_videos_tab.dart';
 import 'package:onset/screens/clips/stores/channel_clips_store.dart';
@@ -22,10 +29,12 @@ import 'package:onset/screens/clips/widgets/channel_clips_tab.dart';
 import 'package:onset/screens/home/stream_list/stream_card_parts.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/screens/vod/stores/channel_videos_store.dart';
+import 'package:onset/screens/vod/vod_screen.dart';
 import 'package:onset/services/notifications/schedule_reminders.dart';
 import 'package:onset/utils/context_extensions.dart';
 import 'package:onset/utils/link_router.dart';
 import 'package:onset/utils/modal_bottom_sheet.dart';
+import 'package:onset/utils/settings_lookup.dart';
 import 'package:onset/utils/share_link.dart';
 import 'package:onset/widgets/alert_message.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
@@ -39,6 +48,7 @@ enum ProfileTab {
   home,
   videos,
   clips,
+  collections,
   schedule,
   about;
 
@@ -47,6 +57,7 @@ enum ProfileTab {
     home => l.profileTabHome,
     videos => l.profileTabVideos,
     clips => l.profileTabClips,
+    collections => l.profileTabCollections,
     schedule => l.profileTabSchedule,
     about => l.profileTabAbout,
   };
@@ -113,17 +124,57 @@ class ChannelProfileScreen extends StatefulWidget {
 }
 
 class _ChannelProfileScreenState extends State<ChannelProfileScreen>
-    with SingleTickerProviderStateMixin {
-  late final _tabs = TabController(
-    length: ProfileTab.values.length,
+    with TickerProviderStateMixin {
+  late List<ProfileTab> _shownTabs = _tabsFor(const []);
+
+  late TabController _tabs = TabController(
+    length: _shownTabs.length,
     vsync: this,
-    initialIndex: widget.initialTab.index,
+    initialIndex: _indexOf(widget.initialTab),
   );
+
+  static List<ProfileTab> _tabsFor(List<VideoCollection> collections) => [
+    for (final tab in ProfileTab.values)
+      if (tab != ProfileTab.collections || collections.isNotEmpty) tab,
+  ];
+
+  late ProfileTab? _askedTab = _shownTabs.contains(widget.initialTab)
+      ? null
+      : widget.initialTab;
+
+  int _indexOf(ProfileTab tab) => math.max(_shownTabs.indexOf(tab), 0);
+
+  void _syncTabs(List<VideoCollection> collections) {
+    final next = _tabsFor(collections);
+    if (listEquals(next, _shownTabs)) return;
+    final asked = _askedTab;
+    final current = asked != null && next.contains(asked)
+        ? asked
+        : _shownTabs[_tabs.index];
+    if (next.contains(current)) _askedTab = null;
+    final previous = _tabs;
+    setState(() {
+      _shownTabs = next;
+      _tabs = TabController(
+        length: next.length,
+        vsync: this,
+        initialIndex: _indexOf(current),
+      )..addListener(_onTab);
+    });
+    previous.removeListener(_onTab);
+    WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+  }
+
+  void _showTab(ProfileTab tab) => _tabs.animateTo(_indexOf(tab));
 
   late final _store = ChannelProfileStore(
     login: widget.login,
     profileService: context.twitchChannelProfileService,
     helixUser: (login) => context.twitchApi.getUser(userLogin: login),
+    teamsOf: (id) => context.twitchApi.getChannelTeams(broadcasterId: id),
+    scheduleExtrasOf: (id) =>
+        context.twitchApi.getScheduleExtras(broadcasterId: id),
+    collectionsOf: context.twitchVodService.getChannelCollections,
   );
 
   /// Each video type's list, made the first time it shows (past broadcasts
@@ -134,12 +185,28 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
   late final _clips = ChannelClipsStore(
     login: widget.login,
     clipService: context.twitchClipService,
+    featuredOnly: _featuredClipsOnly,
+    clipsBetween: _clipsBetween,
   );
+
+  Future<List<Clip>> _clipsBetween(DateTime start, DateTime end) {
+    final id = _userId;
+    if (id == null) return Future.error(StateError('Channel id unknown'));
+    return context.twitchApi.getClipsBetween(
+      broadcasterId: id,
+      broadcasterLogin: widget.login,
+      start: start,
+      end: end,
+    );
+  }
+
+  bool _featuredClipsOnly() => featuredClipsOnly(context);
 
   /// Home's "Popular clips": this week's top, whatever the Clips tab picks.
   late final _homeClips = ChannelClipsStore(
     login: widget.login,
     clipService: context.twitchClipService,
+    featuredOnly: _featuredClipsOnly,
   );
 
   /// What a phone's pinned bar and tabs cover of its tab lists.
@@ -182,6 +249,7 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
     _reactions = [
       // Reminders follow the schedule as read: a moved segment's moves, a
       // cancelled one's goes.
+      reaction((_) => _store.collections, _syncTabs),
       reaction((_) => _store.schedule, (ChannelSchedule? schedule) {
         if (schedule == null) return;
         unawaited(
@@ -241,7 +309,7 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
   }
 
   void _onTab() {
-    if (ProfileTab.values[_tabs.index] == ProfileTab.schedule &&
+    if (_shownTabs[_tabs.index] == ProfileTab.schedule &&
         _store.schedule == null &&
         !_store.scheduleLoading) {
       unawaited(_store.loadSchedule());
@@ -370,6 +438,7 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
     LinkRouter.open(
       url,
       launchExternal: context.settingsStore.launchUrlExternal,
+      confirm: true,
     ),
   );
 
@@ -461,13 +530,28 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
           clips: _homeClips,
           schedule: _store.schedule,
           reminders: ScheduleReminders.shared,
+          trailer: _store.trailer,
+          onOpenTrailer: () {
+            final trailer = _store.trailer;
+            if (trailer != null) {
+              unawaited(VodScreen.open(context, vodId: trailer.videoId));
+            }
+          },
           onOpenChannel: _openChannel,
           onPreload: _preload,
           onViewAllVideos: () {
             setState(() => _videoType = VodType.archive);
-            _tabs.animateTo(ProfileTab.videos.index);
+            _showTab(ProfileTab.videos);
           },
-          onViewAllClips: () => _tabs.animateTo(ProfileTab.clips.index),
+          onViewAllClips: () => _showTab(ProfileTab.clips),
+          recaps: switch (_userId) {
+            final id? => ProfileRecapsShelf(
+              key: ValueKey('recaps-$id'),
+              load: () => context.twitchClipService.getChannelRecaps(id),
+              large: large,
+            ),
+            null => null,
+          },
           showStream: large,
           large: large,
           status: error != null && profile == null && !retrying
@@ -498,6 +582,23 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
           refreshEdgeOffset: edgeOffset,
         ),
       ),
+      if (_shownTabs.contains(ProfileTab.collections))
+        KeyedSubtree(
+          key: const PageStorageKey('collections'),
+          child: ProfileCollectionsTab(
+            collections: _store.collections,
+            onOpen: (collection) => unawaited(
+              VodScreen.open(
+                context,
+                vodId: collection.firstVideoId,
+                collectionId: collection.id,
+              ),
+            ),
+            onRefresh: _refresh,
+            leadingSlivers: leading,
+            refreshEdgeOffset: edgeOffset,
+          ),
+        ),
       _scrollTab(
         ProfileTab.schedule,
         nested: nested,
@@ -519,7 +620,13 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
                       () => unawaited(_store.load()),
                     )
                   : const _AboutSkeleton())
-            : ProfileAboutContent(profile: profile, onOpenLink: _openLink),
+            : ProfileAboutContent(
+                profile: profile,
+                onOpenLink: _openLink,
+                teams: _store.teams,
+                isParticipatingDj: _store.isParticipatingDj,
+                onOpenTeam: (team) => unawaited(TeamScreen.open(context, team)),
+              ),
       ),
     ];
   }
@@ -529,6 +636,7 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
     if (schedule != null) {
       return ProfileScheduleContent(
         schedule: schedule,
+        extras: _store.scheduleExtras,
         now: DateTime.now(),
         reminders: ScheduleReminders.shared,
         login: widget.login,
@@ -601,9 +709,7 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
               ),
               tabs: ProfileTabBar(
                 controller: _tabs,
-                labels: [
-                  for (final tab in ProfileTab.values) tab.label(context.l10n),
-                ],
+                labels: [for (final tab in _shownTabs) tab.label(context.l10n)],
                 padding: EdgeInsetsDirectional.only(start: 16 + padding.left),
               ),
               actions: (onBar) => _actions(onBar: onBar),
@@ -676,8 +782,7 @@ class _ChannelProfileScreenState extends State<ChannelProfileScreen>
                 ProfileTabBar(
                   controller: _tabs,
                   labels: [
-                    for (final tab in ProfileTab.values)
-                      tab.label(context.l10n),
+                    for (final tab in _shownTabs) tab.label(context.l10n),
                   ],
                   large: true,
                 ),

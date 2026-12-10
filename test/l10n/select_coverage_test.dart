@@ -9,7 +9,9 @@ import 'package:onset/models/badges.dart';
 import 'package:onset/models/community_points.dart';
 import 'package:onset/models/emotes.dart';
 import 'package:onset/screens/channel/chat/chat_commands.dart';
+import 'package:onset/screens/channel/chat/chat_restrictions.dart';
 import 'package:onset/screens/channel/chat/moderation.dart';
+import 'package:onset/screens/channel/chat/server_notice.dart';
 
 /// An ICU `select` falls back to its `other` branch for a value it does not
 /// name, silently: an empty text, or a vague one (« do that »). Each select
@@ -58,6 +60,32 @@ void main() {
     'chatModePill': (l) {
       for (final mode in ChatMode.values) {
         expect(mode.pill(l), isNotEmpty, reason: mode.name);
+      }
+    },
+    'chatModeExplainer': (l) {
+      for (final mode in const [
+        'emoteOnly',
+        'followersNow',
+        'followers',
+        'slow',
+        'subscribers',
+        'uniqueChat',
+      ]) {
+        expect(l.chatModeExplainer(mode: mode), isNotEmpty, reason: mode);
+      }
+    },
+    'chatBadgeExplainer': (l) {
+      for (final kind in twitchBadgeExplainerKinds.values) {
+        expect(l.chatBadgeExplainer(kind: kind), isNotEmpty, reason: kind);
+      }
+    },
+    'chatBadgeExplainerElsewhere': (l) {
+      for (final kind in channelBoundBadgeKinds) {
+        expect(
+          l.chatBadgeExplainerElsewhere(kind: kind, channel: 'Guest'),
+          isNotEmpty,
+          reason: kind,
+        );
       }
     },
     'chatModeChanged': (l) {
@@ -121,6 +149,17 @@ void main() {
     'emoteTypeName': (l) {
       for (final type in EmoteType.values) {
         expect(type.label(l), isNotEmpty, reason: type.name);
+      }
+    },
+    'chatServerNotice': (l) {
+      for (final kind in kPlainServerNotices.values) {
+        expect(l.chatServerNotice(notice: kind), isNotEmpty, reason: kind);
+      }
+    },
+    'chatRestrictionAccount': (l) {
+      for (final kind in ChatRestrictionKind.values) {
+        final restriction = ChatRestriction(kind, minutes: 10);
+        expect(restriction.describe(null, l), isNotEmpty, reason: kind.name);
       }
     },
     'badgeTypeName': (l) {

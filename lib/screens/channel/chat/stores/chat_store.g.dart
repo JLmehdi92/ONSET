@@ -17,12 +17,27 @@ mixin _$ChatStore on ChatStoreBase, Store {
         () => super.renderMessages,
         name: 'ChatStoreBase.renderMessages',
       )).value;
+  Computed<List<UserTwitch>>? _$sharedChatPartnersComputed;
+
+  @override
+  List<UserTwitch> get sharedChatPartners =>
+      (_$sharedChatPartnersComputed ??= Computed<List<UserTwitch>>(
+        () => super.sharedChatPartners,
+        name: 'ChatStoreBase.sharedChatPartners',
+      )).value;
   Computed<bool>? _$canModerateComputed;
 
   @override
   bool get canModerate => (_$canModerateComputed ??= Computed<bool>(
     () => super.canModerate,
     name: 'ChatStoreBase.canModerate',
+  )).value;
+  Computed<bool>? _$shieldModeActiveComputed;
+
+  @override
+  bool get shieldModeActive => (_$shieldModeActiveComputed ??= Computed<bool>(
+    () => super.shieldModeActive,
+    name: 'ChatStoreBase.shieldModeActive',
   )).value;
   Computed<List<Emote>>? _$matchingEmotesComputed;
 
@@ -31,6 +46,14 @@ mixin _$ChatStore on ChatStoreBase, Store {
       (_$matchingEmotesComputed ??= Computed<List<Emote>>(
         () => super.matchingEmotes,
         name: 'ChatStoreBase.matchingEmotes',
+      )).value;
+  Computed<List<(String, Emote)>>? _$_emoteSearchIndexComputed;
+
+  @override
+  List<(String, Emote)> get _emoteSearchIndex =>
+      (_$_emoteSearchIndexComputed ??= Computed<List<(String, Emote)>>(
+        () => super._emoteSearchIndex,
+        name: 'ChatStoreBase._emoteSearchIndex',
       )).value;
   Computed<List<String>>? _$matchingChattersComputed;
 
@@ -282,6 +305,54 @@ mixin _$ChatStore on ChatStoreBase, Store {
     });
   }
 
+  late final _$_showSharedChatBannerAtom = Atom(
+    name: 'ChatStoreBase._showSharedChatBanner',
+    context: context,
+  );
+
+  bool get showSharedChatBanner {
+    _$_showSharedChatBannerAtom.reportRead();
+    return super._showSharedChatBanner;
+  }
+
+  @override
+  bool get _showSharedChatBanner => showSharedChatBanner;
+
+  @override
+  set _showSharedChatBanner(bool value) {
+    _$_showSharedChatBannerAtom.reportWrite(
+      value,
+      super._showSharedChatBanner,
+      () {
+        super._showSharedChatBanner = value;
+      },
+    );
+  }
+
+  late final _$_sharedChatStartedNowAtom = Atom(
+    name: 'ChatStoreBase._sharedChatStartedNow',
+    context: context,
+  );
+
+  bool get sharedChatStartedNow {
+    _$_sharedChatStartedNowAtom.reportRead();
+    return super._sharedChatStartedNow;
+  }
+
+  @override
+  bool get _sharedChatStartedNow => sharedChatStartedNow;
+
+  @override
+  set _sharedChatStartedNow(bool value) {
+    _$_sharedChatStartedNowAtom.reportWrite(
+      value,
+      super._sharedChatStartedNow,
+      () {
+        super._sharedChatStartedNow = value;
+      },
+    );
+  }
+
   late final _$_isWaitingForAckAtom = Atom(
     name: 'ChatStoreBase._isWaitingForAck',
     context: context,
@@ -418,6 +489,20 @@ mixin _$ChatStore on ChatStoreBase, Store {
     });
   }
 
+  late final _$acknowledgeWarningAsyncAction = AsyncAction(
+    'ChatStoreBase.acknowledgeWarning',
+    context: context,
+  );
+
+  @override
+  Future<ViewerActionOutcome?> acknowledgeWarning(
+    TwitchViewerActionsService service,
+  ) {
+    return _$acknowledgeWarningAsyncAction.run(
+      () => super.acknowledgeWarning(service),
+    );
+  }
+
   late final _$getAssetsAsyncAction = AsyncAction(
     'ChatStoreBase.getAssets',
     context: context,
@@ -470,6 +555,18 @@ mixin _$ChatStore on ChatStoreBase, Store {
   }
 
   @override
+  void dismissSharedChatBanner() {
+    final _$actionInfo = _$ChatStoreBaseActionController.startAction(
+      name: 'ChatStoreBase.dismissSharedChatBanner',
+    );
+    try {
+      return super.dismissSharedChatBanner();
+    } finally {
+      _$ChatStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
   void _updateRestriction() {
     final _$actionInfo = _$ChatStoreBaseActionController.startAction(
       name: 'ChatStoreBase._updateRestriction',
@@ -512,6 +609,18 @@ mixin _$ChatStore on ChatStoreBase, Store {
     );
     try {
       return super.listenToSevenTVEmoteSet(emoteSetId: emoteSetId);
+    } finally {
+      _$ChatStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void listenToBttvChannel() {
+    final _$actionInfo = _$ChatStoreBaseActionController.startAction(
+      name: 'ChatStoreBase.listenToBttvChannel',
+    );
+    try {
+      return super.listenToBttvChannel();
     } finally {
       _$ChatStoreBaseActionController.endAction(_$actionInfo);
     }
@@ -674,7 +783,9 @@ timeRemaining: ${timeRemaining},
 expandChat: ${expandChat},
 replyingToMessage: ${replyingToMessage},
 renderMessages: ${renderMessages},
+sharedChatPartners: ${sharedChatPartners},
 canModerate: ${canModerate},
+shieldModeActive: ${shieldModeActive},
 matchingEmotes: ${matchingEmotes},
 matchingChatters: ${matchingChatters},
 matchingCommands: ${matchingCommands},

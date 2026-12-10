@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/models/user.dart';
+import 'package:onset/models/vod.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/screens/channel/tablet_video_column.dart';
 import 'package:onset/screens/channel/video/latency_pill.dart';
@@ -12,6 +13,7 @@ import 'package:onset/theme.dart';
 import 'package:provider/provider.dart';
 
 import '../../../helpers/fake_player.dart';
+import '../../../helpers/l10n.dart';
 
 class MockTwitchApi extends Mock implements TwitchApi {}
 
@@ -40,6 +42,7 @@ void main() {
     required Size video,
     bool dark = true,
     bool? infoBelow,
+    Vod? latestBroadcast,
   }) async {
     tester.view.physicalSize = screen;
     tester.view.devicePixelRatio = 1;
@@ -49,6 +52,7 @@ void main() {
       videoStore: player,
       chatStore: chat,
       settingsStore: player.settingsStore,
+      latestBroadcast: latestBroadcast,
     );
     await tester.pumpWidget(
       Provider<TwitchApi>.value(
@@ -196,6 +200,27 @@ void main() {
       await done(tester);
     });
 
+    testWidgets('the overlay stays up while the settings sheet is open', (
+      tester,
+    ) async {
+      final player = FakePlayer(stream: fakeStream());
+      await pump(
+        tester,
+        player,
+        screen: const Size(390, 844),
+        video: const Size(390, 220),
+      );
+      await tester.tap(find.byTooltip('Quality and settings'));
+      await tester.pumpAndSettle();
+      expect(player.calls, containsAll(['qualities', 'holdOverlay']));
+      expect(player.calls, isNot(contains('releaseOverlay')));
+
+      Navigator.of(tester.element(find.text('1080p60'))).pop();
+      await tester.pumpAndSettle();
+      expect(player.calls, contains('releaseOverlay'));
+      await done(tester);
+    });
+
     testWidgets('offline: past broadcasts, videos, refresh', (tester) async {
       final player = FakePlayer(offline: fakeOfflineChannel);
       await pump(
@@ -210,6 +235,34 @@ void main() {
       expect(find.byTooltip('Refresh'), findsOneWidget);
       expect(find.text('Offline'), findsOneWidget);
       expect(find.byType(LatencyPill), findsNothing);
+      await done(tester);
+    });
+
+    testWidgets('offline with a past broadcast: a button to watch it', (
+      tester,
+    ) async {
+      final player = FakePlayer(offline: fakeOfflineChannel);
+      await pump(
+        tester,
+        player,
+        screen: const Size(390, 844),
+        video: const Size(390, 220),
+        latestBroadcast: Vod(
+          id: '1000000001',
+          title: 'Last night',
+          lengthSeconds: 3600,
+          createdAt: DateTime.utc(2026, 11, 7),
+          viewCount: 1,
+          ownerId: '42',
+          ownerLogin: 'streamer',
+          ownerDisplayName: 'Streamer',
+          type: VodType.archive,
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.text('Watch latest broadcast'), findsOneWidget);
+      expect(find.text('Past broadcasts'), findsNothing);
+      expect(find.byTooltip('Videos'), findsOneWidget);
       await done(tester);
     });
   });
@@ -231,6 +284,26 @@ void main() {
       expect(find.byTooltip('Back'), findsOneWidget);
       expect(find.byTooltip('Refresh'), findsOneWidget);
     }
+    await done(tester);
+  });
+
+  testWidgets('the live stats fit a small phone at double text size', (
+    tester,
+  ) async {
+    await tester.runAsync(loadInter);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final player = FakePlayer(
+      settings: SettingsStore.fromJson({}),
+      stream: fakeStream(),
+    );
+    await pump(
+      tester,
+      player,
+      screen: const Size(320, 568),
+      video: const Size(320, 180),
+    );
+    expect(tester.takeException(), isNull);
     await done(tester);
   });
 

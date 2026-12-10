@@ -75,6 +75,7 @@ class _FakeSink implements WebSocketSink {
   @override
   Future<void> close([int? closeCode, String? closeReason]) async {
     socket._closeCode = closeCode ?? 1000;
+    if (!socket.incoming.isClosed) unawaited(socket.incoming.close());
   }
 
   @override
@@ -106,6 +107,7 @@ ChatStore createTestChatStore({
   when(() => assets.init()).thenAnswer((_) async {});
   when(() => assets.showEmoteMenu).thenReturn(false);
   when(() => assets.sevenTvEmoteSetId).thenReturn(null);
+  when(() => assets.emoteToObject).thenReturn({});
   when(
     () => assets.assetsFuture(
       channelId: any(named: 'channelId'),

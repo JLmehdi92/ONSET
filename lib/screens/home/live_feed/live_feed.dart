@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -24,21 +23,23 @@ import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/screens/vod/up_next.dart';
 import 'package:onset/services/network_metering.dart';
+import 'package:onset/services/playback_preloader.dart';
 import 'package:onset/services/playback_token_cache.dart';
 import 'package:onset/stores/mini_player_store.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/common_utils.dart';
 import 'package:onset/utils/content_labels.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/settings_lookup.dart';
 import 'package:onset/utils/share_link.dart';
 import 'package:onset/widgets/alert_message.dart';
+import 'package:onset/widgets/follow/follow_flow.dart';
 import 'package:onset/widgets/launch/launch_intro.dart';
 import 'package:onset/widgets/motion/haptics.dart';
 import 'package:onset/widgets/motion/press_scale.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
 import 'package:onset/widgets/skeleton_loader.dart';
 import 'package:onset/widgets/state_views.dart';
-import 'package:onset/widgets/twitch_web_page.dart';
 import 'package:provider/provider.dart';
 
 /// Shows [categoryId]'s live channels in the feed (null: All), from the
@@ -118,21 +119,17 @@ class _LiveFeedState extends State<LiveFeed> {
   late final _auth = context.read<AuthStore>();
   late final _mini = context.read<MiniPlayerStore?>();
 
-  /// The usher service of the previews: its own client, the players'
+  /// The usher service of the previews: the shared playback client, the players'
   /// token cache (a preview's token is the channel's, ready when it opens).
   TwitchStreamService? _service;
 
   late final LivePreviewController _preview =
       widget.preview ??
       LivePreviewController(
+        startMuted: () => _settings.mutePreviews,
         resolveUrl: (login, cancel) async {
           final service = _service ??= TwitchStreamService(
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 5),
-                receiveTimeout: const Duration(seconds: 8),
-              ),
-            ),
+            PlaybackPreloader.http,
             tokenCache: PlaybackTokenCache.shared,
           )..onWebTokenRejected = _auth.renewTwitchWebToken;
           final variants = await service.getStreamVariants(
@@ -225,7 +222,7 @@ class _LiveFeedState extends State<LiveFeed> {
         _foreground = state == AppLifecycleState.resumed;
         if (_foreground) {
           _meterAsked = false;
-          _refreshIfStale();
+          if (widget.active) _refreshIfStale();
         }
         _sync();
       },
@@ -322,7 +319,9 @@ class _LiveFeedState extends State<LiveFeed> {
 
   bool get _autoplay {
     final setting = _settings.vodAutoplay;
-    if (setting == VodAutoplay.wifiOnly && !_meterAsked) {
+    if (!_settings.streamPreviews) return false;
+    if ((setting == VodAutoplay.wifiOnly || _settings.dataSaver) &&
+        !_meterAsked) {
       _meterAsked = true;
       final ask = widget.isMetered ?? NetworkMetering.shared.isMetered;
       unawaited(
@@ -333,6 +332,7 @@ class _LiveFeedState extends State<LiveFeed> {
         }),
       );
     }
+    if (_settings.dataSaver && _metered != false) return false;
     return autoplayAllowed(setting, metered: _metered);
   }
 
@@ -402,7 +402,7 @@ class _LiveFeedState extends State<LiveFeed> {
   void _notInterested(StreamTwitch stream) {
     Haptics.light();
     final name = getReadableName(stream.userName, stream.userLogin);
-    widget.store.hide(stream.userId);
+    widget.store.hide(stream.userId, name: name);
     ScaffoldMessenger.of(context)
       ..clearSnackBars()
       ..showSnackBar(
@@ -477,7 +477,6 @@ class _LiveFeedState extends State<LiveFeed> {
       dispose();
     }
     if (widget.preview == null) _preview.dispose();
-    _service?.close();
     _asking.dispose();
     super.dispose();
   }
@@ -925,6 +924,61 @@ class _PreviewGate {
 /// A channel's picture, then its preview over it once the first frame is
 /// on screen (only the channel the preview plays); for a labelled channel,
 /// its content warning instead (see [_PreviewGate]).
+class _PreviewTapTarget extends StatelessWidget {
+  const _PreviewTapTarget({
+    required this.name,
+    required this.stream,
+    required this.preview,
+    required this.gate,
+    required this.showThumbnail,
+    required this.onPreload,
+    required this.onOpen,
+    required this.onEnlarge,
+  });
+
+  final String name;
+  final StreamTwitch stream;
+  final LivePreviewController preview;
+  final _PreviewGate gate;
+  final bool showThumbnail;
+  final VoidCallback onPreload;
+  final VoidCallback onOpen;
+  final VoidCallback onEnlarge;
+
+  @override
+  Widget build(BuildContext context) => AspectRatio(
+    aspectRatio: 16 / 9,
+    child: Semantics(
+      label: context.l10n.liveFeedPreviewSemantics(name: name),
+      button: true,
+      // The node alone takes the actions (a finger's tap preloads on
+      // touch-down, a screen reader's does both at once): a detector in
+      // semantics too would split off as a second, unlabelled node.
+      onTap: () {
+        onPreload();
+        onOpen();
+      },
+      onLongPress: onEnlarge,
+      onLongPressHint: showThumbnail
+          ? context.l10n.streamEnlargeHint
+          : context.l10n.liveFeedChannelActions,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTapDown: (_) => onPreload(),
+        onTap: onOpen,
+        onLongPress: onEnlarge,
+        child: _PreviewSurface(
+          stream: stream,
+          preview: preview,
+          gate: gate,
+          showThumbnail: showThumbnail,
+        ),
+      ),
+    ),
+  );
+}
+
 class _PreviewSurface extends StatelessWidget {
   const _PreviewSurface({
     required this.stream,
@@ -1224,6 +1278,7 @@ class _Watching extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (viewerCountsHidden(context)) return const SizedBox.shrink();
     final text = Semantics(
       label: context.l10n.streamWatching(count: viewers),
       child: ExcludeSemantics(
@@ -1278,42 +1333,99 @@ class _WatchButton extends StatelessWidget {
   }
 }
 
-/// "Follow": the channel on twitch.tv (the app has no follow of its own,
-/// like the actions menu's "Follow on Twitch").
-class _FollowButton extends StatelessWidget {
-  const _FollowButton({required this.stream, this.height = 32});
+class LiveFeedFollowButton extends StatefulWidget {
+  const LiveFeedFollowButton({
+    super.key,
+    required this.stream,
+    this.height = 32,
+  });
 
   final StreamTwitch stream;
   final double height;
 
   @override
+  State<LiveFeedFollowButton> createState() => _LiveFeedFollowButtonState();
+}
+
+class _LiveFeedFollowButtonState extends State<LiveFeedFollowButton> {
+  bool? _following;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadState());
+  }
+
+  @override
+  void didUpdateWidget(LiveFeedFollowButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.stream.userId == widget.stream.userId) return;
+    _following = null;
+    unawaited(_loadState());
+  }
+
+  Future<void> _loadState() async {
+    final actions = FollowFlow.actionsOf(context);
+    final id = widget.stream.userId;
+    if (actions == null || id.isEmpty) return;
+    final following = await actions.followsChannel(id);
+    if (mounted && widget.stream.userId == id) {
+      setState(() => _following = following);
+    }
+  }
+
+  String get _name =>
+      getReadableName(widget.stream.userName, widget.stream.userLogin);
+
+  Future<void> _onPressed() async {
+    final id = widget.stream.userId;
+    await FollowFlow.toggle(
+      context,
+      target: FollowTarget.channel,
+      id: id,
+      name: _name,
+      following: _following,
+      onChanged: (now) {
+        if (mounted && widget.stream.userId == id) {
+          setState(() => _following = now);
+        }
+      },
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final name = getReadableName(stream.userName, stream.userLogin);
+    final height = widget.height;
+    final following = _following ?? false;
+    final l = context.l10n;
     return Tooltip(
-      message: context.l10n.liveFeedFollowOnTwitch(name: name),
-      child: OutlinedButton(
-        onPressed: () => TwitchWebPage.open(
-          context,
-          title: name,
-          url: Uri.https('www.twitch.tv', '/${stream.userLogin}'),
-        ),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: OverImage.text,
-          backgroundColor: height > 40 ? const Color(0x4D000000) : null,
-          minimumSize: Size(0, height),
-          padding: EdgeInsets.symmetric(horizontal: height > 40 ? 18 : 14),
-          side: const BorderSide(
-            color: Color(0x4DFFFFFF),
-            width: OnsetTokens.hairlineWidth,
+      message: switch (_following) {
+        null => l.liveFeedFollowOnTwitch(name: _name),
+        true => l.channelFollowingTooltip(name: _name),
+        false => l.channelFollowTooltip(name: _name),
+      },
+      child: FollowPendingGate(
+        id: widget.stream.userId,
+        child: OutlinedButton(
+          onPressed: _onPressed,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: OverImage.text,
+            backgroundColor: height > 40 ? const Color(0x4D000000) : null,
+            minimumSize: Size(0, height),
+            padding: EdgeInsets.symmetric(horizontal: height > 40 ? 18 : 14),
+            side: const BorderSide(
+              color: Color(0x4DFFFFFF),
+              width: OnsetTokens.hairlineWidth,
+            ),
+            shape: const StadiumBorder(),
+            textStyle: TextStyle(
+              fontFamily: OnsetTokens.bodyFamily,
+              fontSize: height > 40 ? 14 : 13,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-          shape: const StadiumBorder(),
-          textStyle: TextStyle(
-            fontFamily: OnsetTokens.bodyFamily,
-            fontSize: height > 40 ? 14 : 13,
-            fontWeight: FontWeight.w600,
-          ),
+          child: Text(following ? l.channelFollowing : l.liveFeedFollow),
         ),
-        child: Text(context.l10n.liveFeedFollow),
       ),
     );
   }
@@ -1406,36 +1518,15 @@ class _PhonePage extends StatelessWidget {
           right: 0,
           bottom: padding.bottom + 230,
           child: Center(
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Semantics(
-                label: context.l10n.liveFeedPreviewSemantics(name: name),
-                button: true,
-                // The node alone takes the actions (a finger's tap preloads on
-                // touch-down, a screen reader's does both at once): a detector in
-                // semantics too would split off as a second, unlabelled node.
-                onTap: () {
-                  onPreload();
-                  onOpen();
-                },
-                onLongPress: onEnlarge,
-                onLongPressHint: showThumbnail
-                    ? context.l10n.streamEnlargeHint
-                    : context.l10n.liveFeedChannelActions,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  excludeFromSemantics: true,
-                  onTapDown: (_) => onPreload(),
-                  onTap: onOpen,
-                  onLongPress: onEnlarge,
-                  child: _PreviewSurface(
-                    stream: stream,
-                    preview: preview,
-                    gate: gate,
-                    showThumbnail: showThumbnail,
-                  ),
-                ),
-              ),
+            child: _PreviewTapTarget(
+              name: name,
+              stream: stream,
+              preview: preview,
+              gate: gate,
+              showThumbnail: showThumbnail,
+              onPreload: onPreload,
+              onOpen: onOpen,
+              onEnlarge: onEnlarge,
             ),
           ),
         ),
@@ -1567,7 +1658,7 @@ class _PhonePage extends StatelessWidget {
                         ],
                       ),
                     ),
-                    if (loggedIn) _FollowButton(stream: stream),
+                    if (loggedIn) LiveFeedFollowButton(stream: stream),
                   ],
                 ),
                 if (title.isNotEmpty)
@@ -1704,36 +1795,15 @@ class _TabletPage extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         Center(
-          child: AspectRatio(
-            aspectRatio: 16 / 9,
-            child: Semantics(
-              label: context.l10n.liveFeedPreviewSemantics(name: name),
-              button: true,
-              // The node alone takes the actions (a finger's tap preloads on
-              // touch-down, a screen reader's does both at once): a detector in
-              // semantics too would split off as a second, unlabelled node.
-              onTap: () {
-                onPreload();
-                onOpen();
-              },
-              onLongPress: onEnlarge,
-              onLongPressHint: showThumbnail
-                  ? context.l10n.streamEnlargeHint
-                  : context.l10n.liveFeedChannelActions,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTapDown: (_) => onPreload(),
-                onTap: onOpen,
-                onLongPress: onEnlarge,
-                child: _PreviewSurface(
-                  stream: stream,
-                  preview: preview,
-                  gate: gate,
-                  showThumbnail: showThumbnail,
-                ),
-              ),
-            ),
+          child: _PreviewTapTarget(
+            name: name,
+            stream: stream,
+            preview: preview,
+            gate: gate,
+            showThumbnail: showThumbnail,
+            onPreload: onPreload,
+            onOpen: onOpen,
+            onEnlarge: onEnlarge,
           ),
         ),
         const IgnorePointer(
@@ -1875,7 +1945,8 @@ class _TabletPage extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   spacing: 10,
                   children: [
-                    if (loggedIn) _FollowButton(stream: stream, height: 48),
+                    if (loggedIn)
+                      LiveFeedFollowButton(stream: stream, height: 48),
                     _WatchButton(
                       onPressed: onOpen,
                       onDown: onPreload,

@@ -9,10 +9,16 @@ import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/apis/twitch_points_service.dart';
 import 'package:onset/apis/twitch_watch_streak_service.dart';
 import 'package:onset/l10n/l10n.dart';
+import 'package:onset/models/channel_leaderboards.dart';
+import 'package:onset/models/community_goal.dart';
 import 'package:onset/models/community_points.dart';
+import 'package:onset/models/creator_goal.dart';
+import 'package:onset/models/drop_campaign.dart';
 import 'package:onset/models/emotes.dart';
 import 'package:onset/models/irc.dart';
 import 'package:onset/models/raid_arrival.dart';
+import 'package:onset/models/resub_notification.dart';
+import 'package:onset/models/shoutout_profile.dart';
 import 'package:onset/models/user.dart';
 import 'package:onset/models/watch_streak.dart';
 import 'package:onset/screens/channel/chat/chat_commands.dart';
@@ -21,14 +27,24 @@ import 'package:onset/screens/channel/chat/details/chat_details.dart';
 import 'package:onset/screens/channel/chat/details/chat_mode_controls.dart';
 import 'package:onset/screens/channel/chat/details/stores/chat_details_store.dart';
 import 'package:onset/screens/channel/chat/emote_menu/emote_menu.dart';
+import 'package:onset/screens/channel/chat/emote_menu/emote_menu_section.dart';
+import 'package:onset/screens/channel/chat/mod_tools/mod_events.dart';
 import 'package:onset/screens/channel/chat/moderation.dart';
 import 'package:onset/screens/channel/chat/moderation_notice.dart';
+import 'package:onset/screens/channel/chat/server_notice.dart';
 import 'package:onset/screens/channel/chat/widgets/channel_points_sheet.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_bottom_bar.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_message.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_moderation_bar.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_restriction_bar.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_user_modal.dart';
+import 'package:onset/screens/channel/chat/widgets/chat_warning_dialog.dart';
+import 'package:onset/screens/channel/chat/widgets/community_goals_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/community_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/drops_card.dart';
+import 'package:onset/screens/channel/chat/widgets/leaderboards_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/resub_share_card.dart';
+import 'package:onset/screens/channel/chat/widgets/shoutout_card.dart';
 import 'package:onset/screens/channel/stores/channel_events_store.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
@@ -37,6 +53,9 @@ import 'package:onset/services/hermes_client.dart';
 import 'package:onset/widgets/sheet/onset_panel.dart';
 import 'package:provider/provider.dart';
 
+import '../fixtures/community_goal_payloads.dart';
+import '../fixtures/community_gql_payloads.dart';
+import '../fixtures/drops_gql_payloads.dart';
 import '../fixtures/irc_messages.dart';
 import '../helpers/chat_message_harness.dart';
 import '../helpers/l10n.dart';
@@ -134,7 +153,7 @@ void main() {
         '/slow 200',
         '/followers 4mo',
         '/subscribers now',
-        '/raid someone',
+        '/pin someone',
         '/dance',
       ])
         (parseChatCommand(line) as UnsupportedCommand).text(l),
@@ -180,6 +199,27 @@ void main() {
       notice(l.chatBlockFailed(login: 'troll')),
       notice(l.chatUnblockFailed(login: 'troll')),
       notice(l.chatLogInToModerate),
+      notice(l.chatUserCardNoUser(login: 'ghost')),
+      notice(l.chatUserCardFailed(login: 'friend')),
+      IRCMessage.createNotice(
+        message: l.chatAnimatedEmotesCallout,
+        actionCallback: () {},
+        actionLabel: l.chatAnimatedEmotesCalloutShow,
+      ),
+      notice(l.chatPinnedBy(name: 'Mira')),
+      notice(l.chatPinnedNew),
+      for (final kind in kPlainServerNotices.values)
+        notice(l.chatServerNotice(notice: kind)),
+      notice(l.chatServerNoticeTimedOut(wait: timeoutLength(600, l))),
+      notice(l.chatServerNoticeSlowMode(wait: timeoutLength(12, l))),
+      notice(l.chatServerNoticeUnknownCommand(command: '/\u2060dance')),
+      ?ownDeletedMessageNotice(
+        IRCMessage.fromString(
+          '@login=me;room-id=12345;target-msg-id=m1;tmi-sent-ts=1 '
+          ':tmi.twitch.tv CLEARMSG #channel :salut tout le monde',
+        ),
+        ownLogin: 'me',
+      ),
       for (final decision in const ['approved', 'denied', 'invalid']) ...[
         notice('${l.chatHeldDecision(decision: decision)}.'),
         notice(
@@ -295,6 +335,47 @@ void main() {
         '@display-name=Pay;msg-id=highlighted-message;id=h1;user-id=3;'
             'tmi-sent-ts=1700000000403 '
             ':pay!pay@pay.tmi.twitch.tv PRIVMSG #channel :regardez-moi',
+        '@display-name=Pass;msg-id=skip-subs-mode-message;id=h2;user-id=4;'
+            'tmi-sent-ts=1700000000404 '
+            ':pass!pass@pass.tmi.twitch.tv PRIVMSG #channel :coucou',
+        '@display-name=Anim;msg-id=animated-message;id=h3;user-id=6;'
+            'tmi-sent-ts=1700000000405 '
+            ':anim!anim@anim.tmi.twitch.tv PRIVMSG #channel :bravo',
+        '@display-name=Upgrader;login=upgrader;id=n4;msg-id=giftpaidupgrade;'
+            'msg-param-sender-name=Gifter;msg-param-sender-login=gifter;'
+            'system-msg=x;tmi-sent-ts=1700000000500 '
+            ':tmi.twitch.tv USERNOTICE #channel',
+        '@display-name=Upgrader;login=upgrader;id=n5;'
+            'msg-id=anongiftpaidupgrade;system-msg=x;'
+            'tmi-sent-ts=1700000000501 :tmi.twitch.tv USERNOTICE #channel',
+        '@display-name=Kind;login=kind;id=n6;msg-id=standardpayforward;'
+            'msg-param-prior-gifter-display-name=First;'
+            'msg-param-recipient-display-name=Lucky;system-msg=x;'
+            'tmi-sent-ts=1700000000502 :tmi.twitch.tv USERNOTICE #channel',
+        '@display-name=Kind;login=kind;id=n7;msg-id=communitypayforward;'
+            'msg-param-prior-gifter-display-name=First;system-msg=x;'
+            'tmi-sent-ts=1700000000503 :tmi.twitch.tv USERNOTICE #channel',
+        '@id=n8;msg-id=giftsubbasematch;msg-param-advertiser-name=Brand;'
+            'msg-param-gift-sub-match-quantity=5;system-msg=x;'
+            'tmi-sent-ts=1700000000504 :tmi.twitch.tv USERNOTICE #channel',
+        '@display-name=Fan;login=fan;id=n9;msg-id=rewardgift;'
+            'msg-param-selected-count=10;system-msg=x;'
+            'tmi-sent-ts=1700000000505 :tmi.twitch.tv USERNOTICE #channel',
+        '@display-name=Fan;login=fan;id=n10;msg-id=viewermilestone;'
+            'msg-param-category=watch-streak;msg-param-value=7;'
+            'msg-param-copoReward=1450;system-msg=x;'
+            'tmi-sent-ts=1700000000506 :tmi.twitch.tv USERNOTICE #channel',
+        '@display-name=Fan;login=fan;id=n11;msg-id=charitydonation;'
+            'msg-param-charity-name=Save\\sthe\\sKids;'
+            'msg-param-donation-amount=500;msg-param-exponent=2;'
+            'msg-param-donation-currency=EUR;system-msg=x;'
+            'tmi-sent-ts=1700000000507 :tmi.twitch.tv USERNOTICE #channel',
+        '@display-name=X;login=x;id=n12;msg-id=resub;msg-param-sub-plan=1000;'
+            'msg-param-cumulative-months=3;msg-param-multimonth-duration=6;'
+            'msg-param-was-gifted=true;msg-param-gift-months=6;'
+            'msg-param-gift-month-being-redeemed=2;'
+            'msg-param-gifter-name=Santa;system-msg=x;'
+            'tmi-sent-ts=1700000000508 :tmi.twitch.tv USERNOTICE #channel',
       ])
         IRCMessage.fromString(raw),
       ...moderated,
@@ -490,6 +571,22 @@ void main() {
                   delay: 0,
                   values: [words.chatRestrictionBanned],
                 ),
+                for (final kind in const [
+                  ChatRestrictionKind.verifiedEmail,
+                  ChatRestrictionKind.verifiedPhone,
+                  ChatRestrictionKind.emailAliasBanned,
+                  ChatRestrictionKind.phoneAliasBanned,
+                  ChatRestrictionKind.accountRestricted,
+                  ChatRestrictionKind.channelRestricted,
+                  ChatRestrictionKind.followRequired,
+                  ChatRestrictionKind.warned,
+                ])
+                  kind.name: (
+                    restriction: () => ChatRestriction(kind),
+                    reply: false,
+                    delay: 0,
+                    values: [ChatRestriction(kind).describe(null, words)],
+                  ),
               };
           for (final MapEntry(key: name, value: setup) in cases.entries) {
             final chat = fakeChatStore();
@@ -733,10 +830,32 @@ void main() {
           type: type,
         );
         final assets = chat.assetsStore;
-        when(() => assets.recentEmotes).thenReturn(ObservableList.of([]));
+        when(() => assets.recentEmotes).thenReturn(
+          ObservableList.of([
+            const Emote(
+              name: 'seasonal',
+              zeroWidth: false,
+              url: 'https://cdn.example/seasonal.png',
+              type: EmoteType.twitchUnlocked,
+              limitedTime: true,
+            ),
+          ]),
+        );
+        when(() => assets.emoteToObject).thenReturn({});
         when(() => assets.userEmoteToObject).thenReturn({});
         when(() => assets.userEmoteSectionToEmotes).thenReturn({
-          'Channel Emotes': [emote('nisqyHype', EmoteType.twitchSub)],
+          'Channel Emotes': [
+            emote('nisqyHype', EmoteType.twitchSub),
+            const Emote(
+              name: 'nisqyTier',
+              zeroWidth: false,
+              url: 'https://cdn.example/nisqyTier.png',
+              type: EmoteType.twitchChannel,
+              subTier: 2,
+              animated: true,
+            ),
+            emote('nisqyLove', EmoteType.twitchFollower),
+          ],
           'Global Emotes': [emote('Kappa', EmoteType.twitchGlobal)],
           'Unlocked Emotes': [emote('Prime', EmoteType.twitchUnlocked)],
           'Other Channels': [emote('Other', EmoteType.twitchSub)],
@@ -767,10 +886,31 @@ void main() {
         );
         await tester.pump();
         await expectFrenchThroughout(tester, 'emote menu, recent, $at');
+        await tester.longPress(find.byType(EmoteCell).first);
+        await tester.pumpAndSettle();
+        expect(find.text(french.emoteMenuRemoveRecent), findsOneWidget);
+        expect(find.text(french.emoteLimitedTime), findsOneWidget);
+        await expectFrenchThroughout(tester, 'recent emote details, $at');
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Twitch'));
         await tester.pumpAndSettle();
         await expectFrenchThroughout(tester, 'emote menu, Twitch, $at');
         expect(find.text(french.emoteMenuChannel), findsOneWidget);
+        expect(
+          find.text(french.emoteMenuFollowerInfo(channel: 'Channel')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byWidgetPredicate(
+            (w) => w is EmoteCell && w.emote.name == 'nisqyTier',
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(french.emoteUnlockTier(tier: 2)), findsOneWidget);
+        await expectFrenchThroughout(tester, 'locked emote details, $at');
+        await tester.tapAt(const Offset(4, 4));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('7TV'));
         await tester.pumpAndSettle();
         await expectFrenchThroughout(tester, 'emote menu, 7TV, $at');
@@ -827,17 +967,392 @@ void main() {
           await tester.tap(find.text('⋯'));
           await tester.pumpAndSettle();
           await expectFrenchThroughout(tester, 'chat details, $at');
+          final menu = find
+              .descendant(
+                of: find.byType(ChatDetails),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            find.text(words.settingsIncreaseChatContrast),
+            80,
+            scrollable: menu,
+          );
+          await tester.pumpAndSettle();
+          await expectFrenchThroughout(tester, 'chat preferences, $at');
+          await tester.scrollUntilVisible(
+            find.text(words.chatDetailsSleepTimer),
+            -80,
+            scrollable: menu,
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.text(words.chatDetailsSleepTimer));
           await tester.pumpAndSettle();
           await expectFrenchThroughout(tester, 'sleep timer, $at');
           // Back to the menu, as the system back does.
           await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
           await tester.pumpAndSettle();
+          await tester.scrollUntilVisible(
+            find.text(words.chatDetailsUsernameColor),
+            -80,
+            scrollable: find
+                .descendant(
+                  of: find.byType(ChatDetails),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.text(words.chatDetailsUsernameColor));
           await tester.pumpAndSettle();
           await expectFrenchThroughout(tester, 'name colours, $at');
         });
       }
+
+      testWidgets('the warning dialog, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          const Scaffold(body: ChatWarningDialog()),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        expect(find.text(french.chatWarningAcknowledge), findsOneWidget);
+        await expectFrenchThroughout(tester, 'warning dialog, $at');
+      });
+
+      testWidgets('a watch streak to share, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: WatchStreakCard(
+                streak: const WatchStreak(
+                  value: 5,
+                  threshold: 5,
+                  pointsBonus: 450,
+                  milestoneId: 'm1',
+                  canShare: true,
+                ),
+                live: true,
+                channelName: 'Streamer',
+                onShare: () {},
+              ),
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        expect(find.text(french.streakShareInChat), findsOneWidget);
+        await expectFrenchThroughout(tester, 'watch streak share, $at');
+      });
+
+      testWidgets('a resub to share, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: ResubShareCard(
+                resub: const ResubNotification(months: 14, tokenId: 't'),
+                onShare: () {},
+              ),
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        expect(find.text(french.resubShareTitle(months: 14)), findsOneWidget);
+        await expectFrenchThroughout(tester, 'resub share, $at');
+      });
+
+      testWidgets('the resub share dialog, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          const Scaffold(body: ResubShareDialog()),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        expect(find.text(french.resubShareSend), findsOneWidget);
+        await expectFrenchThroughout(tester, 'resub share dialog, $at');
+      });
+
+      for (final signedIn in [true, false]) {
+        testWidgets('the Drops card, signed in $signedIn, $at', (tester) async {
+          final campaigns = DropCampaign.listFrom(
+            signedIn
+                ? signedInDropCampaignsResponse(connected: false)
+                : anonymousDropCampaignsResponse,
+          )!;
+          await pumpLocalized(
+            tester,
+            Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: DropsCard(
+                  campaigns: campaigns,
+                  onClaim: (_) {},
+                  onLinkAccount: (_) {},
+                ),
+              ),
+            ),
+            size: size,
+            textScale: scale,
+          );
+          await tester.pump();
+          expect(find.text(french.dropsCardTitle), findsOneWidget);
+          await expectFrenchThroughout(tester, 'drops $signedIn, $at');
+        });
+      }
+
+      testWidgets('the community goals, $at', (tester) async {
+        final goals = CommunityGoal.listFrom(
+          communityGoalsResponse([
+            communityGoalFixture(),
+            communityGoalFixture(id: 'goal-2', status: 'ENDED'),
+          ]),
+        )!;
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: CommunityGoalsSheet(
+              load: () async => [
+                goals.first,
+                goals.last,
+                goals.first.withContributedThisStream(2000),
+              ],
+              balance: () => 5000,
+              contribute: (_, _) async => GoalContributionResult.contributed,
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(french.communityGoalsTitle), findsOneWidget);
+        await expectFrenchThroughout(tester, 'community goals, $at');
+      });
+
+      testWidgets('the goal contribution dialog, $at', (tester) async {
+        final goal = CommunityGoal.listFrom(
+          communityGoalsResponse([communityGoalFixture()]),
+        )!.single;
+        await pumpLocalized(
+          tester,
+          Scaffold(body: GoalContributionDialog(goal: goal, maximum: 2000)),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        expect(find.text(french.communityGoalContributeTitle), findsOneWidget);
+        await expectFrenchThroughout(tester, 'goal contribution, $at');
+      });
+
+      for (final filled in [true, false]) {
+        testWidgets('the Community sheet, filled $filled, $at', (tester) async {
+          await pumpLocalized(
+            tester,
+            Scaffold(
+              body: CommunitySheet(
+                loadChallenges: () async => filled
+                    ? CommunityGoal.listFrom(
+                        communityGoalsResponse([communityGoalFixture()]),
+                      )
+                    : null,
+                loadLeaderboards: () async => filled
+                    ? ChannelLeaderboards.tryParse(leaderboardsResponse)
+                    : null,
+                creatorGoals: () => filled
+                    ? const [
+                        CreatorGoal(
+                          id: 'g',
+                          kind: CreatorGoalKind.followers,
+                          state: CreatorGoalState.active,
+                          description: 'Objectif 1k',
+                          current: 640,
+                          target: 1000,
+                        ),
+                      ]
+                    : const [],
+                balance: () => 1000,
+                contribute: (_, _) async => GoalContributionResult.contributed,
+                onSeeAllSupporters: () {},
+              ),
+            ),
+            size: size,
+            textScale: scale,
+          );
+          await tester.pumpAndSettle();
+          expect(find.text(french.communityTabTitle), findsOneWidget);
+          await expectFrenchThroughout(tester, 'community $filled, $at');
+        });
+      }
+
+      testWidgets('the streak help without a streak, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          const Scaffold(
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: StreakHelpCard(),
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(WatchStreakCard.helpKey));
+        await tester.pumpAndSettle();
+        expect(find.text(french.streakHelpBody), findsOneWidget);
+        await expectFrenchThroughout(tester, 'streak help alone, $at');
+      });
+
+      for (final kind in LeaderboardKind.values) {
+        testWidgets('the leaderboards, ${kind.name}, $at', (tester) async {
+          await pumpLocalized(
+            tester,
+            Scaffold(
+              body: LeaderboardsSheet(
+                load: () async => ChannelLeaderboards(
+                  period: LeaderboardPeriod.allTime,
+                  boards: {
+                    for (final board in LeaderboardKind.values)
+                      board: [
+                        const LeaderboardEntry(
+                          rank: 1,
+                          score: 1234567,
+                          userId: '1',
+                          displayName: 'UnSpectateurAuNomTrèsLong',
+                        ),
+                        const LeaderboardEntry(
+                          rank: 2,
+                          score: 1,
+                          userId: '2',
+                          displayName: 'Deux',
+                        ),
+                      ],
+                  },
+                  preferred: kind,
+                  mine: {
+                    kind: const LeaderboardEntry(
+                      rank: 12,
+                      score: 3,
+                      userId: '9',
+                      displayName: 'Moi',
+                    ),
+                  },
+                ),
+              ),
+            ),
+            size: size,
+            textScale: scale,
+          );
+          await tester.pumpAndSettle();
+          expect(find.text(french.leaderboardsTitle), findsOneWidget);
+          await expectFrenchThroughout(
+            tester,
+            'leaderboards ${kind.name}, $at',
+          );
+        });
+      }
+
+      testWidgets('the leaderboards failing, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(body: LeaderboardsSheet(load: () async => null)),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(french.leaderboardsFailed), findsOneWidget);
+        await expectFrenchThroughout(tester, 'leaderboards failed, $at');
+      });
+
+      testWidgets('the shoutout card, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: ShoutoutCard(
+              notice: const ShoutoutNotice(
+                id: 's',
+                targetId: '2',
+                targetLogin: 'unechaine',
+                targetName: 'UneChaîneAuNomTrèsLong',
+              ),
+              load: () async => ShoutoutProfile(
+                id: '2',
+                login: 'unechaine',
+                displayName: 'UneChaîneAuNomTrèsLong',
+                categories: const [
+                  ShoutoutCategory(id: '1', name: 'Juste discuter'),
+                  ShoutoutCategory(id: '2', name: 'Grand Theft Auto V'),
+                  ShoutoutCategory(id: '3', name: 'VALORANT'),
+                ],
+                nextStream: ShoutoutSchedule(
+                  startAt: DateTime(2026, 12, 1, 20, 30),
+                  title: 'Soirée classée',
+                ),
+              ),
+              onViewProfile: () {},
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(french.shoutoutCardRecent), findsOneWidget);
+        await expectFrenchThroughout(tester, 'shoutout card, $at');
+      });
+
+      testWidgets('the shoutout card failing, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: ShoutoutCard(
+              notice: const ShoutoutNotice(
+                id: 's',
+                targetId: '2',
+                targetLogin: 'unechaine',
+                targetName: 'UneChaîne',
+              ),
+              load: () async => null,
+              onViewProfile: () {},
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(french.shoutoutCardFailed), findsOneWidget);
+        await expectFrenchThroughout(tester, 'shoutout failed, $at');
+      });
+
+      testWidgets('the watch streak help, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          const Scaffold(
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: WatchStreakCard(
+                streak: WatchStreak(value: 3, threshold: 5, pointsBonus: 450),
+                live: true,
+                channelName: 'Streamer',
+              ),
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(WatchStreakCard.helpKey));
+        await tester.pumpAndSettle();
+        expect(find.text(french.streakHelpBody), findsOneWidget);
+        await expectFrenchThroughout(tester, 'watch streak help, $at');
+      });
 
       testWidgets('channel points, a prediction and the bet, $at', (
         tester,

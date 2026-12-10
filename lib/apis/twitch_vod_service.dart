@@ -5,9 +5,12 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onset/apis/base_api_client.dart';
+import 'package:onset/constants.dart';
 import 'package:onset/models/playback_access_token.dart';
+import 'package:onset/models/video_collection.dart';
 import 'package:onset/models/vod.dart';
 import 'package:onset/models/vod_access.dart';
+import 'package:onset/models/vod_chapter.dart';
 import 'package:onset/models/vod_comment.dart';
 import 'package:onset/services/playback_token_cache.dart';
 
@@ -36,6 +39,9 @@ enum VodPlaybackProblem {
   geoBlocked,
   tokenRejected,
   notFound,
+  proxyDetected,
+  wifiRequired,
+  unsupportedDevice,
   unknown,
 }
 
@@ -56,9 +62,6 @@ class TwitchVodService extends BaseApiClient {
       _tokens = tokenCache ?? PlaybackTokenCache(),
       super(dio, '');
 
-  /// Public web client-id used by twitch.tv itself (not a secret).
-  static const _gqlClientId = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
-  static const _gqlUrl = 'https://gql.twitch.tv/gql';
   static const _usherVodBase = 'https://usher.ttvnw.net/vod';
 
   static const _videoFields =
@@ -115,9 +118,44 @@ class TwitchVodService extends BaseApiClient {
       'query VideoContentLabels(\$id: ID!) { video(id: \$id) { '
       'contentClassificationLabels { id } } }';
 
+  static const _streamPaidPromotionQuery =
+      'query BrandedContentStreamMetadataQuery(\$channelId: ID!) { '
+      'user(id: \$channelId) { id stream { contentPolicyProperties { '
+      'hasBrandedContent } } } }';
+
+  static const _vodPaidPromotionQuery =
+      'query BrandedContentVodMetadataQuery(\$vodId: ID!) { '
+      'video(id: \$vodId) { contentPolicyProperties { hasBrandedContent } } }';
+
+  static const _collectionFirstVideoQuery =
+      'query CollectionFirstVideo(\$id: ID!) { collection(id: \$id) { '
+      'items(first: 1) { edges { node { id } } } } }';
+
+  static const _collectionVideosQuery =
+      'query CollectionVideos(\$id: ID!) { collection(id: \$id) { '
+      'items(first: 100) { edges { node { ... on Video { '
+      '$_videoFields } } } } } }';
+
+  static final _collectionId = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
+
+  static const _channelCollectionsQuery =
+      'query ChannelCollections(\$channelId: ID!) { user(id: \$channelId) { '
+      'collections(first: 50) { edges { node { id title '
+      'thumbnailURL(width: 300, height: 300) updatedAt lengthSeconds '
+      'items(first: 1) { totalCount edges { node { ... on Video { id } } } } '
+      '} } } } }';
+
   static const _mutedSegmentsQuery =
       'query VideoMutedSegments(\$id: ID!) { video(id: \$id) { muteInfo { '
       'mutedSegmentConnection { nodes { offset duration } } } } }';
+
+  static const _chaptersQuery =
+      'query VideoChapters(\$id: ID!) { video(id: \$id) { '
+      'moments(momentRequestType: VIDEO_CHAPTER_MARKERS, '
+      'types: [GAME_CHANGE]) { '
+      'edges { node { positionMilliseconds durationMilliseconds description '
+      'details { ... on GameChangeMomentDetails { game { id displayName '
+      'boxArtURL(width: 40, height: 53) } } } } } } } }';
 
   // The viewer's own watch position (their account, any device). Needs the
   // web token: anonymous answers `viewingHistory: null`.
@@ -515,6 +553,122 @@ class TwitchVodService extends BaseApiClient {
     ];
   }
 
+  Future<bool> streamHasPaidPromotion(String channelId) async {
+    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(channelId)) return false;
+    return _paidPromotion(
+      'BrandedContentStreamMetadataQuery',
+      _streamPaidPromotionQuery,
+      {'channelId': channelId},
+      (data) => data['user'] is Map ? (data['user'] as Map)['stream'] : null,
+    );
+  }
+
+  Future<bool> vodHasPaidPromotion(String vodId) => _paidPromotion(
+    'BrandedContentVodMetadataQuery',
+    _vodPaidPromotionQuery,
+    {'vodId': normalizeVodId(vodId)},
+    (data) => data['video'],
+  );
+
+  Future<bool> _paidPromotion(
+    String operation,
+    String query,
+    JsonMap variables,
+    Object? Function(JsonMap data) holder,
+  ) async {
+    try {
+      final data = await _gql(operation, query, variables);
+      final owner = holder(data);
+      final policy = owner is Map ? owner['contentPolicyProperties'] : null;
+      return policy is Map && policy['hasBrandedContent'] == true;
+    } catch (e) {
+      debugPrint('Paid promotion unavailable: ${e.runtimeType}');
+      return false;
+    }
+  }
+
+  Future<List<Vod>> getCollectionVideos(String collectionId) async {
+    if (!_collectionId.hasMatch(collectionId)) return const [];
+    try {
+      final data = await _gql('CollectionVideos', _collectionVideosQuery, {
+        'id': collectionId,
+      });
+      final collection = data['collection'];
+      final items = collection is Map ? collection['items'] : null;
+      final edges = items is Map ? items['edges'] : null;
+      return [
+        if (edges is List)
+          for (final edge in edges)
+            if (edge is Map && edge['node'] is Map) ?_tryVod(edge['node']),
+      ];
+    } catch (e) {
+      debugPrint('Collection videos unavailable: ${e.runtimeType}');
+      return const [];
+    }
+  }
+
+  Future<List<VideoCollection>?> getChannelCollections(String channelId) async {
+    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(channelId)) return null;
+    try {
+      final data = await _gql('ChannelCollections', _channelCollectionsQuery, {
+        'channelId': channelId,
+      });
+      return VideoCollection.listFrom(data);
+    } catch (e) {
+      debugPrint('Channel collections unavailable: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  static Vod? _tryVod(Object? node) {
+    try {
+      return Vod.fromGql(JsonMap.from(node! as Map));
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<String?> firstVideoOfCollection(String collectionId) async {
+    if (!_collectionId.hasMatch(collectionId)) return null;
+    try {
+      final data = await _gql(
+        'CollectionFirstVideo',
+        _collectionFirstVideoQuery,
+        {'id': collectionId},
+      );
+      final collection = data['collection'];
+      final items = collection is Map ? collection['items'] : null;
+      final edges = items is Map ? items['edges'] : null;
+      if (edges is! List || edges.isEmpty) return null;
+      final edge = edges.first;
+      final node = edge is Map ? edge['node'] : null;
+      final id = node is Map ? node['id'] : null;
+      return id is String && RegExp(r'^[0-9]{1,20}$').hasMatch(id) ? id : null;
+    } catch (e) {
+      debugPrint('Collection unavailable: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  Future<List<VodChapter>> getChapters(String vodId) async {
+    try {
+      final data = await _gql('VideoChapters', _chaptersQuery, {
+        'id': normalizeVodId(vodId),
+      });
+      final video = data['video'];
+      final moments = video is Map ? video['moments'] : null;
+      final edges = moments is Map ? moments['edges'] : null;
+      return sortedChapters([
+        if (edges is List)
+          for (final edge in edges)
+            if (edge is Map) ?VodChapter.tryParse(edge['node']),
+      ]);
+    } catch (e) {
+      debugPrint('Chapters unavailable: ${e.runtimeType}');
+      return const [];
+    }
+  }
+
   /// Copyright-muted parts of the VOD. Optional data: never throws.
   Future<List<MutedSegment>> getMutedSegments(String vodId) async {
     try {
@@ -597,6 +751,11 @@ class TwitchVodService extends BaseApiClient {
         return VodPlaybackProblem.subscriberOnly;
       }
       if (code == 'content_geoblocked') return VodPlaybackProblem.geoBlocked;
+      if (code == 'anonymizer_blocked') return VodPlaybackProblem.proxyDetected;
+      if (code == 'cellular_geoblocked') return VodPlaybackProblem.wifiRequired;
+      if (code == 'no_cdm_specified') {
+        return VodPlaybackProblem.unsupportedDevice;
+      }
       if (code.startsWith('nauth')) return VodPlaybackProblem.tokenRejected;
       return VodPlaybackProblem.unknown;
     } catch (_) {
@@ -894,8 +1053,8 @@ class TwitchVodService extends BaseApiClient {
     void Function(List<Object?> errors)? onErrors,
   }) async {
     final body = await post<JsonMap>(
-      _gqlUrl,
-      headers: {'Client-ID': _gqlClientId, ...headers},
+      kTwitchGqlUrl,
+      headers: {'Client-ID': kTwitchWebClientId, ...headers},
       data: {
         'operationName': operationName,
         'query': query,

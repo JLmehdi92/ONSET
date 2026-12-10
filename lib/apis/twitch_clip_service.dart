@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onset/apis/base_api_client.dart';
+import 'package:onset/constants.dart';
 import 'package:onset/models/clip.dart';
+import 'package:onset/models/clip_comment.dart';
+import 'package:onset/models/recap.dart';
 
 /// A GQL error answered for a clip request.
 class ClipApiException extends ApiException {
@@ -34,10 +38,6 @@ class ClipForbiddenException extends ApiException {
 class TwitchClipService extends BaseApiClient {
   TwitchClipService(Dio dio) : super(dio, '');
 
-  /// Public web client-id used by twitch.tv itself (not a secret).
-  static const _gqlClientId = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
-  static const _gqlUrl = 'https://gql.twitch.tv/gql';
-
   static const _clipFields =
       'id slug title viewCount createdAt durationSeconds thumbnailURL '
       'videoOffsetSeconds curator { id login displayName } '
@@ -49,6 +49,17 @@ class TwitchClipService extends BaseApiClient {
       'id login displayName clips(first: \$first, criteria: {period: '
       '\$period, sort: \$sort}) { edges { node { $_clipFields } } '
       'pageInfo { hasNextPage } } } }';
+
+  static final _channelClipsFeaturedQuery = _channelClipsQuery.replaceFirst(
+    '$_clipFields }',
+    '$_clipFields isFeatured }',
+  );
+
+  static const _curatedClipsQuery =
+      'query CuratedClips(\$id: ID!, \$first: Int, \$period: ClipsPeriod, '
+      '\$sort: ClipsSort) { user(id: \$id) { id clips(first: \$first, '
+      'criteria: {role: CURATOR, period: \$period, sort: \$sort}) { edges { '
+      'node { $_clipFields } } pageInfo { hasNextPage } } } }';
 
   static const _categoryClipsQuery =
       'query CategoryClips(\$id: ID!, \$first: Int, \$period: ClipsPeriod, '
@@ -76,18 +87,130 @@ class TwitchClipService extends BaseApiClient {
       'videoQualities { quality frameRate sourceURL } '
       'assets { type videoQualities { quality frameRate sourceURL } } } }';
 
+  static const _clipExtrasQuery =
+      'query ClipExtras(\$slug: ID!) { clip(slug: \$slug) { id '
+      'isAutoCurated assets { type aspectRatio } } }';
+
+  static const _recapFields =
+      'id title state streamStartAt postedAt channel { id login displayName } '
+      'clips { position clip { $_clipFields } }';
+
+  static const _channelRecapsQuery =
+      'query ChannelRecaps(\$channelID: ID!, \$first: Int) { recaps(filter: '
+      '{channelIDs: [\$channelID]}, first: \$first) { edges { node { '
+      '$_recapFields } } } }';
+
+  static const _recapQuery =
+      'query RecapById(\$ids: [ID!]!) { recapsByIDs(ids: \$ids) { '
+      '$_recapFields } }';
+
+  static const _clipCommentsQuery =
+      'query ClipCommentsQuery(\$slug: ID!, \$first: Int = 20 , \$after: '
+      'Cursor) { clip(slug: \$slug) { comments(first: \$first, after: '
+      '\$after) { edges { cursor node { __typename ...ClipCommentFragment } } '
+      'pageInfo { hasNextPage endCursor } } } }  fragment UserBadgeFragment on '
+      'Badge { setID imageUrlNormal: imageURL(size: NORMAL) imageUrlDouble: '
+      'imageURL(size: DOUBLE) imageUrlQuadruple: imageURL(size: QUADRUPLE) '
+      'version title }  fragment ClipCommentFragment on ClipComment { id body '
+      'likeCount replyCount isHeartedByCreator isLikedByViewer '
+      'isDownvotedByViewer isCollapsedByCommunity createdAt editedAt author { '
+      'id login displayName profileImageURL(width: 70) } authorBadges { '
+      '__typename ...UserBadgeFragment } emotes { emoteID from to } '
+      'parentComment { id } }';
+
+  static const recapsShelfSize = 10;
+
+  Future<ClipExtras?> getClipExtras(String slug) async {
+    if (!isValidClipSlug(slug)) return null;
+    try {
+      final data = await _gql('ClipExtras', _clipExtrasQuery, {'slug': slug});
+      return ClipExtras.tryParse(data['clip']);
+    } catch (e) {
+      if (kDebugMode) debugPrint('ClipExtras failed: $e');
+      return null;
+    }
+  }
+
+  Future<List<Recap>> getChannelRecaps(String channelId) async {
+    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(channelId)) return const [];
+    try {
+      final data = await _gql('ChannelRecaps', _channelRecapsQuery, {
+        'channelID': channelId,
+        'first': recapsShelfSize,
+      });
+      final recaps = data['recaps'];
+      final edges = recaps is Map && recaps['edges'] is List
+          ? recaps['edges'] as List
+          : const [];
+      return [
+        for (final edge in edges)
+          ?Recap.tryParse(edge is Map ? edge['node'] : null),
+      ];
+    } catch (e) {
+      if (kDebugMode) debugPrint('ChannelRecaps failed: $e');
+      return const [];
+    }
+  }
+
+  Future<Recap> getRecap(String id) async {
+    if (!Recap.isValidId(id)) throw const RecapUnavailableException();
+    final data = await _gql('RecapById', _recapQuery, {
+      'ids': [id],
+    });
+    final recaps = data['recapsByIDs'];
+    if (recaps is! List) throw const ClipApiException('Unreadable recap');
+    for (final node in recaps) {
+      if (node is Map && node['id'] == id) {
+        return Recap.tryParse(node) ??
+            (throw const RecapUnavailableException());
+      }
+    }
+    throw const RecapUnavailableException();
+  }
+
+  Future<ClipCommentPage> getClipComments(
+    String slug, {
+    String? cursor,
+    String? authToken,
+  }) async {
+    _checkSlug(slug);
+    final data = await _gql('ClipCommentsQuery', _clipCommentsQuery, {
+      'slug': slug,
+      'first': 20,
+      if (cursor != null && cursor.isNotEmpty) 'after': cursor,
+    }, authToken: authToken);
+    return ClipCommentPage.tryParse(data) ??
+        (throw const ClipApiException('Unreadable comments'));
+  }
+
   /// The channel's top 100 clips of [period], in [sort] order.
   Future<ClipPage> getChannelClips({
     required String login,
     required ClipPeriod period,
     required ClipSort sort,
   }) async {
-    final data = await _gql('ChannelClips', _channelClipsQuery, {
+    final variables = <String, Object?>{
       'login': login,
       'first': 100,
       'period': period.gqlName,
       'sort': sort.gqlName,
-    });
+    };
+    JsonMap data;
+    var featuredKnown = true;
+    try {
+      data = await _gql('ChannelClips', _channelClipsFeaturedQuery, variables);
+    } on NetworkException {
+      rethrow;
+    } on TimeoutException {
+      rethrow;
+    } on ClipApiException catch (e) {
+      if (e.isIntegrity) rethrow;
+      featuredKnown = false;
+      data = await _gql('ChannelClips', _channelClipsQuery, variables);
+    } on ApiException {
+      featuredKnown = false;
+      data = await _gql('ChannelClips', _channelClipsQuery, variables);
+    }
     final user = data['user'];
     if (user is! Map) throw const NotFoundException('Channel not found');
     final owner = {
@@ -106,6 +229,41 @@ class TwitchClipService extends BaseApiClient {
         );
       } on FormatException {
         // One unreadable clip must not hide the others.
+      }
+    }
+    final pageInfo = clips['pageInfo'];
+    return ClipPage(
+      items: items,
+      hasMore: pageInfo is Map && pageInfo['hasNextPage'] == true,
+      featuredKnown: featuredKnown,
+    );
+  }
+
+  Future<ClipPage> getCuratedClips({
+    required String curatorId,
+    required ClipPeriod period,
+    required ClipSort sort,
+  }) async {
+    if (!RegExp(r'^[0-9]{1,20}$').hasMatch(curatorId)) {
+      throw const NotFoundException('Not a user id');
+    }
+    final data = await _gql('CuratedClips', _curatedClipsQuery, {
+      'id': curatorId,
+      'first': 100,
+      'period': period.gqlName,
+      'sort': sort.gqlName,
+    });
+    final user = data['user'];
+    if (user is! Map) throw const NotFoundException('User not found');
+    final clips = user['clips'] is Map ? user['clips'] as Map : const {};
+    final edges = clips['edges'] is List ? clips['edges'] as List : const [];
+    final items = <Clip>[];
+    for (final edge in edges) {
+      if (edge is! Map || edge['node'] is! Map) continue;
+      try {
+        items.add(Clip.fromGql(JsonMap.from(edge['node'] as Map)));
+      } on FormatException {
+        continue;
       }
     }
     final pageInfo = clips['pageInfo'];
@@ -207,7 +365,76 @@ class TwitchClipService extends BaseApiClient {
   /// The clip's renditions and access token. Throws [NotFoundException] when
   /// the clip is gone and [ClipForbiddenException] when the token denies
   /// playback.
-  Future<ClipPlayback> getClipPlayback(String slug) async {
+  static const maxClipDownloadBytes = 100 * 1024 * 1024;
+
+  static const clipFilePrefix = 'onset-clip-';
+
+  Future<File> downloadClip(String slug, Directory folder) async {
+    _checkSlug(slug);
+    final playback = await getClipPlayback(slug);
+    if (playback.renditions.isEmpty) {
+      throw const ApiException('No rendition for this clip');
+    }
+    final rendition = playback.renditions.firstWhere(
+      (r) => r.height <= 720,
+      orElse: () => playback.renditions.last,
+    );
+    await _deleteOldClipFiles(folder);
+    final response = await dio.get<ResponseBody>(
+      playback.signedUrl(rendition),
+      options: Options(responseType: ResponseType.stream),
+    );
+    final body = response.data;
+    final type = response.headers.value(Headers.contentTypeHeader) ?? '';
+    if (body == null || !type.startsWith('video/')) {
+      throw const ApiException('Not a clip video');
+    }
+    final declared = int.tryParse(
+      response.headers.value(Headers.contentLengthHeader) ?? '',
+    );
+    if (declared != null && declared > maxClipDownloadBytes) {
+      throw const ApiException('Clip too large');
+    }
+    final file = File('${folder.path}/$clipFilePrefix$slug.mp4');
+    final sink = file.openWrite();
+    var written = 0;
+    try {
+      await for (final chunk in body.stream) {
+        written += chunk.length;
+        if (written > maxClipDownloadBytes) {
+          throw const ApiException('Clip too large');
+        }
+        sink.add(chunk);
+      }
+      await sink.close();
+    } catch (_) {
+      await sink.close();
+      if (file.existsSync()) file.deleteSync();
+      rethrow;
+    }
+    if (written == 0) {
+      file.deleteSync();
+      throw const ApiException('Empty clip download');
+    }
+    return file;
+  }
+
+  static Future<void> _deleteOldClipFiles(Directory folder) async {
+    if (!folder.existsSync()) return;
+    await for (final entry in folder.list()) {
+      final name = entry.uri.pathSegments.last;
+      if (entry is File &&
+          name.startsWith(clipFilePrefix) &&
+          name.endsWith('.mp4')) {
+        await entry.delete();
+      }
+    }
+  }
+
+  Future<ClipPlayback> getClipPlayback(
+    String slug, {
+    bool portrait = false,
+  }) async {
     _checkSlug(slug);
     final data = await _gql('ClipPlayback', _playbackQuery, {'slug': slug});
     final clip = data['clip'];
@@ -224,7 +451,7 @@ class TwitchClipService extends BaseApiClient {
         reason is String && reason.isNotEmpty ? reason : null,
       );
     }
-    final renditions = renditionsFrom(JsonMap.from(clip));
+    final renditions = renditionsFrom(JsonMap.from(clip), portrait: portrait);
     if (renditions.isEmpty) {
       throw const ApiException('No playable rendition for this clip');
     }
@@ -241,13 +468,17 @@ class TwitchClipService extends BaseApiClient {
   /// `RECOMPOSED` one is a vertical remake), else `videoQualities`. Only
   /// https URLs on Twitch's clip CDNs are kept.
   @visibleForTesting
-  static List<ClipRendition> renditionsFrom(JsonMap clip) {
+  static List<ClipRendition> renditionsFrom(
+    JsonMap clip, {
+    bool portrait = false,
+  }) {
     List<Object?> sourceQualities = const [];
     final assets = clip['assets'];
+    final wanted = portrait ? 'RECOMPOSED' : 'SOURCE';
     if (assets is List) {
       for (final asset in assets) {
         if (asset is Map &&
-            asset['type'] == 'SOURCE' &&
+            asset['type'] == wanted &&
             asset['videoQualities'] is List) {
           sourceQualities = asset['videoQualities'] as List;
           break;
@@ -255,7 +486,7 @@ class TwitchClipService extends BaseApiClient {
       }
     }
     final fromSource = _renditions(sourceQualities);
-    if (fromSource.isNotEmpty) return fromSource;
+    if (fromSource.isNotEmpty || portrait) return fromSource;
     final qualities = clip['videoQualities'];
     return _renditions(qualities is List ? qualities : const []);
   }
@@ -345,11 +576,16 @@ class TwitchClipService extends BaseApiClient {
   Future<JsonMap> _gql(
     String operationName,
     String query,
-    JsonMap variables,
-  ) async {
+    JsonMap variables, {
+    String? authToken,
+  }) async {
     final body = await post<JsonMap>(
-      _gqlUrl,
-      headers: {'Client-ID': _gqlClientId},
+      kTwitchGqlUrl,
+      headers: {
+        'Client-ID': kTwitchWebClientId,
+        if (authToken != null && authToken.isNotEmpty)
+          'Authorization': 'OAuth $authToken',
+      },
       data: {
         'operationName': operationName,
         'query': query,

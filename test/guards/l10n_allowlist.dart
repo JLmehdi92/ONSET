@@ -32,8 +32,23 @@ const l10nAllowlist = <String, Map<String, String>>{
         'The HTTP User-Agent header sent to the APIs: the app\'s name, '
         'never shown.',
   },
+  'lib/apis/twitch_tv_session_interceptor.dart': {
+    'failed integrity check':
+        'The exact error text Twitch\'s GQL answers when its anti-bot check '
+        'refuses a request (TwitchTvSessionInterceptor.refusalText), '
+        'compared, never shown.',
+  },
   'lib/apis/twitch_api.dart': {'Clip failed': _apiLog},
   'lib/apis/twitch_clip_service.dart': {'Clip playback is forbidden': _apiLog},
+  'lib/apis/twitch_mod_api.dart': {
+    'RESTRICTED': _helixValue,
+    'ALLOW': _helixValue,
+    'DENY': _helixValue,
+    'RESOLVED': _helixValue,
+    'CANCELED': _helixValue,
+    'LOCKED': _helixValue,
+    'FULFILLED': _helixValue,
+  },
   'lib/apis/twitch_directory_service.dart': {
     'RELEVANCE': 'A GQL sort value sent to Twitch (StreamSort.gql): code.',
     'RECENT': 'A GQL sort value sent to Twitch (StreamSort.gql): code.',
@@ -73,6 +88,22 @@ const l10nAllowlist = <String, Map<String, String>>{
         'sender carries as data, as the chat always had it (a reply quotes '
         'it); shown worded in the language on screen (chatDeletedUser).',
   },
+  'lib/models/profile_edit.dart': {
+    'PNG': _imageFormat,
+    'JPG': _imageFormat,
+    'GIF': _imageFormat,
+  },
+  'lib/models/report.dart': {
+    'harassment': _reportReasonId,
+    'spam': _reportReasonId,
+    'gore': _reportReasonId,
+    'harm': _reportReasonId,
+    'selfharm': _reportReasonId,
+    'impersonation': _reportReasonId,
+    'misinformation': _reportReasonId,
+    'underaged': _reportReasonId,
+    'cheating': _reportReasonId,
+  },
   'lib/models/vod.dart': {
     'ARCHIVE':
         'A GQL value sent to Twitch (VodType / WatchedVideoType.gqlName): code.',
@@ -90,6 +121,8 @@ const l10nAllowlist = <String, Map<String, String>>{
     'color': _commandName,
     'block': _commandName,
     'unblock': _commandName,
+    'user': _commandName,
+    'disconnect': _commandName,
     'help': _commandName,
     'ban': _commandName,
     'unban': _commandName,
@@ -108,11 +141,40 @@ const l10nAllowlist = <String, Map<String, String>>{
     'emoteonlyoff': _commandName,
     'uniquechat': _commandName,
     'uniquechatoff': _commandName,
+    'announce': _commandName,
+    'announceblue': _commandName,
+    'announcegreen': _commandName,
+    'announceorange': _commandName,
+    'announcepurple': _commandName,
+    'shoutout': _commandName,
+    'shield': _commandName,
+    'shieldoff': _commandName,
+    'monitor': _commandName,
+    'unmonitor': _commandName,
+    'restrict': _commandName,
+    'unrestrict': _commandName,
+    'mods': _commandName,
+    'vips': _commandName,
+    'mod': _commandName,
+    'unmod': _commandName,
+    'vip': _commandName,
+    'unvip': _commandName,
+    'leadmod': _commandName,
+    'unleadmod': _commandName,
+    'marker': _commandName,
+    'commercial': _commandName,
+    'raid': _commandName,
+    'unraid': _commandName,
   },
   'lib/screens/channel/chat/details/chat_details.dart': {
     'preview-message':
         'The id of the colour picker\'s fake preview message (an IRC tag), '
         'never shown.',
+  },
+  'lib/screens/channel/chat/mod_tools/mod_action_text.dart': {
+    'timeoutUnknown':
+        'A case of the chatModAction select (a timeout Twitch sent no '
+        'length for), never shown.',
   },
   'lib/screens/channel/chat/moderation.dart': {
     'no user named {}':
@@ -127,6 +189,7 @@ const l10nAllowlist = <String, Map<String, String>>{
   },
   'lib/screens/channel/chat/stores/chat_store.dart': {
     'PONG :tmi.twitch.tv': _ircLine,
+    'PING :tmi.twitch.tv': _ircLine,
     'CAP REQ :twitch.tv/tags twitch.tv/commands': _ircLine,
     'PASS oauth:{}': _ircLine,
   },
@@ -257,6 +320,17 @@ const _apiLog =
 const _chatColorId =
     'A chat colour\'s id sent to Twitch (chatColorNames, /color); the '
     'colour picker words it with chatColorName.';
+
+const _imageFormat =
+    'A UserImageUploadFormat value sent to Twitch with a profile image '
+    '(ProfileImageFormat.gqlName): code.';
+
+const _reportReasonId =
+    'A report reason\'s id sent to Twitch (ReportReason.id); the reason '
+    'picker words it with reportReason.';
+
+const _helixValue =
+    'A value Twitch\'s Helix API reads (a status or an action): code.';
 
 const _commandName =
     'A chat command\'s name: what is typed after the slash, as Twitch reads '

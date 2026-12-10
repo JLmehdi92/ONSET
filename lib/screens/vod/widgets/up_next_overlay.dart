@@ -9,6 +9,7 @@ import 'package:onset/screens/vod/widgets/video_glyph.dart';
 import 'package:onset/screens/vod/widgets/vod_card.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/image_size.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/press_scale.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
@@ -113,29 +114,39 @@ class _UpNextCard extends StatelessWidget {
                     child: Row(
                       spacing: 8,
                       children: [
-                        Text(
-                          l.vodUpNext.toUpperCase(),
-                          style: const TextStyle(
-                            fontFamily: OnsetTokens.bodyFamily,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.54,
-                            color: _secondary,
+                        Expanded(
+                          child: Row(
+                            spacing: 8,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  l.vodUpNext.toUpperCase(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamily: OnsetTokens.bodyFamily,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.54,
+                                    color: _secondary,
+                                  ),
+                                ),
+                              ),
+                              if (counting)
+                                Text(
+                                  l.vodUpNextSeconds(count: secondsLeft),
+                                  style: OnsetType.tabular(
+                                    const TextStyle(
+                                      fontFamily: OnsetTokens.bodyFamily,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: _text,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                        if (counting)
-                          Text(
-                            l.vodUpNextSeconds(count: secondsLeft),
-                            style: OnsetType.tabular(
-                              const TextStyle(
-                                fontFamily: OnsetTokens.bodyFamily,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: _text,
-                              ),
-                            ),
-                          ),
-                        const Spacer(),
                         TextButton(
                           onPressed: onCancel,
                           style: TextButton.styleFrom(
@@ -236,7 +247,11 @@ class _Picture extends StatelessWidget {
           children: [
             const ColoredBox(color: OnsetTokens.surfaceDark),
             if (url != null)
-              OnsetCachedNetworkImage(imageUrl: url, fit: BoxFit.cover),
+              OnsetCachedNetworkImage(
+                imageUrl: url,
+                fit: BoxFit.cover,
+                memCacheWidth: decodeSize(context, 132),
+              ),
             InsetHairline(borderRadius: radius),
             Positioned(
               right: 5,

@@ -7,8 +7,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:mobx/mobx.dart';
 import 'package:onset/apis/twitch_api.dart';
+import 'package:onset/apis/twitch_directory_service.dart';
 import 'package:onset/apis/twitch_vod_service.dart';
 import 'package:onset/l10n/l10n.dart';
+import 'package:onset/screens/channel_profile/channel_profile_screen.dart';
+import 'package:onset/screens/home/search/search_related_lives.dart';
 import 'package:onset/screens/home/search/search_results_categories.dart';
 import 'package:onset/screens/home/search/search_results_channels.dart';
 import 'package:onset/screens/home/search/search_results_videos.dart';
@@ -16,6 +19,7 @@ import 'package:onset/screens/home/search/stores/search_store.dart';
 import 'package:onset/screens/home/search/stores/search_videos_store.dart';
 import 'package:onset/screens/home/shell/shell_tabs.dart';
 import 'package:onset/screens/home/stream_list/stream_card_parts.dart';
+import 'package:onset/screens/home/top/tags/tag_streams.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/context_extensions.dart';
@@ -31,8 +35,15 @@ import 'package:provider/provider.dart';
 /// did before the shell: the query, its results, the result tab, the
 /// videos found.
 class SearchSession {
-  SearchSession({required AuthStore authStore, required TwitchApi twitchApi})
-    : store = SearchStore(authStore: authStore, twitchApi: twitchApi);
+  SearchSession({
+    required AuthStore authStore,
+    required TwitchApi twitchApi,
+    TwitchDirectoryService? directoryService,
+  }) : store = SearchStore(
+         authStore: authStore,
+         twitchApi: twitchApi,
+         suggest: directoryService?.searchSuggestions,
+       );
 
   final SearchStore store;
 
@@ -122,11 +133,7 @@ class _SearchScreenState extends State<SearchScreen> {
     // No app bar to set the system bars: the theme's, as on every page.
     final theme = Theme.of(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value:
-          theme.appBarTheme.systemOverlayStyle ??
-          (theme.brightness == Brightness.dark
-              ? SystemUiOverlayStyle.light
-              : SystemUiOverlayStyle.dark),
+      value: theme.systemOverlayStyle,
       child: Scaffold(
         body: Search(
           scrollController: _scrollController,
@@ -196,6 +203,7 @@ class _SearchState extends State<Search> {
       SearchSession(
         authStore: context.read<AuthStore>(),
         twitchApi: context.read<TwitchApi>(),
+        directoryService: context.read<TwitchDirectoryService?>(),
       );
 
   SearchStore get _searchStore => _session.store;
@@ -289,6 +297,22 @@ class _SearchState extends State<Search> {
     );
   }
 
+  void _useSuggestion(SearchSuggestion suggestion) {
+    final login = suggestion.login;
+    if (suggestion.kind == SearchSuggestionKind.channel && login != null) {
+      _searchStore.clearSuggestions();
+      unawaited(
+        ChannelProfileScreen.open(
+          context,
+          login: login,
+          displayName: suggestion.text,
+        ),
+      );
+      return;
+    }
+    _useHistory(suggestion.text);
+  }
+
   void _clearField() {
     if (_searchStore.searchText.isEmpty) {
       _searchStore.textFieldFocusNode.unfocus();
@@ -303,7 +327,7 @@ class _SearchState extends State<Search> {
     final padding = MediaQuery.paddingOf(context);
     return Observer(
       builder: (context) {
-        final hasQuery = _searchStore.searchText.isNotEmpty;
+        final hasQuery = _searchStore.hasQuery;
         final headerHeight =
             padding.top +
             _Metrics.fieldRow(large) +
@@ -453,7 +477,22 @@ class _SearchState extends State<Search> {
       slivers = _historySlivers(context, large: large);
     } else {
       phase = 'results-${_searchStore.lastQuery}-${_tab.name}';
-      slivers = large ? _tabletResults(context) : _phoneResults(context);
+      slivers = [
+        SliverToBoxAdapter(
+          child: Observer(
+            builder: (context) => _searchStore.suggestions.isEmpty
+                ? const SizedBox.shrink()
+                : SearchSuggestionsRow(
+                    suggestions: _searchStore.suggestions,
+                    gutter: large
+                        ? OnsetSpacing.gutterTablet
+                        : OnsetSpacing.gutterPhone,
+                    onUse: _useSuggestion,
+                  ),
+          ),
+        ),
+        ...large ? _tabletResults(context) : _phoneResults(context),
+      ];
     }
     return OnsetScrollbar(
       controller: widget.scrollController,
@@ -562,17 +601,36 @@ class _SearchState extends State<Search> {
     );
   }
 
+  Widget _tagLink(Widget Function(Widget link) frame) => Observer(
+    builder: (context) {
+      final tag = searchTagOf(_searchStore.searchText);
+      if (tag == null) return const SizedBox.shrink();
+      return frame(
+        SearchTagLink(tag: tag, onOpen: () => TagStreams.open(context, tag)),
+      );
+    },
+  );
+
   List<Widget> _phoneResults(BuildContext context) {
-    final query = _searchStore.searchText;
-    Widget channels({int? limit}) => SearchResultsChannels(
-      searchStore: _searchStore,
-      query: query,
-      limit: limit,
-    );
+    Widget channels({int? limit}) =>
+        SearchResultsChannels(searchStore: _searchStore, limit: limit);
     Widget categories({int? limit}) =>
         SearchResultsCategories(searchStore: _searchStore, limit: limit);
     return switch (_tab) {
       _SearchTab.top => [
+        SliverToBoxAdapter(
+          child: _tagLink(
+            (link) => Padding(
+              padding: const EdgeInsets.fromLTRB(
+                OnsetSpacing.gutterPhone,
+                12,
+                OnsetSpacing.gutterPhone,
+                0,
+              ),
+              child: link,
+            ),
+          ),
+        ),
         SliverToBoxAdapter(
           child: _sectionTitle(
             _SearchTab.channels.label(context.l10n),
@@ -590,6 +648,7 @@ class _SearchState extends State<Search> {
           ),
         ),
         SliverToBoxAdapter(child: categories(limit: 4)),
+        SliverToBoxAdapter(child: SearchRelatedLives(store: _searchStore)),
       ],
       _SearchTab.channels => [
         const SliverToBoxAdapter(child: SizedBox(height: 12)),
@@ -608,7 +667,6 @@ class _SearchState extends State<Search> {
 
   List<Widget> _tabletResults(BuildContext context) {
     const gutter = OnsetSpacing.gutterTablet;
-    final query = _searchStore.searchText;
     final size = MediaQuery.sizeOf(context);
     final insets = MediaQuery.paddingOf(context);
     final width = size.width - insets.horizontal - 2 * gutter;
@@ -643,7 +701,6 @@ class _SearchState extends State<Search> {
             ),
             SearchResultsChannels(
               searchStore: _searchStore,
-              query: query,
               limit: 5,
               large: true,
               gutter: 0,
@@ -709,13 +766,42 @@ class _SearchState extends State<Search> {
                   videos,
                 ],
               );
-        return [padded(top)];
+        return [
+          SliverToBoxAdapter(
+            child: _tagLink(
+              (link) => Padding(
+                padding: EdgeInsets.fromLTRB(
+                  gutter + insets.left,
+                  20,
+                  gutter + insets.right,
+                  0,
+                ),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeLeft: true,
+                  removeRight: true,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: link,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          padded(top),
+          SliverToBoxAdapter(
+            child: SearchRelatedLives(
+              store: _searchStore,
+              gutter: gutter,
+              cardWidth: 300,
+            ),
+          ),
+        ];
       case _SearchTab.channels:
         return [
           padded(
             SearchResultsChannels(
               searchStore: _searchStore,
-              query: query,
               large: true,
               gutter: 0,
               columns: math.max(1, math.min(3, (width + 24) ~/ (320 + 24))),
@@ -1104,6 +1190,144 @@ class _NoHistory extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+String? searchTagOf(String query) {
+  final tag = query.trim();
+  return TwitchDirectoryService.tagPattern.hasMatch(tag) ? tag : null;
+}
+
+class SearchTagLink extends StatelessWidget {
+  const SearchTagLink({super.key, required this.tag, required this.onOpen});
+
+  final String tag;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FeedColors.of(context);
+    return PressScale(
+      child: Material(
+        color: colors.surface,
+        shape: StadiumBorder(
+          side: BorderSide(
+            color: colors.hairline,
+            width: OnsetTokens.hairlineWidth,
+          ),
+        ),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onOpen,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  Icon(Icons.sell_outlined, size: 16, color: colors.secondary),
+                  Flexible(
+                    child: Text(
+                      context.l10n.searchLiveWithTag(tag: tag),
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: colors.text,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: colors.secondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SearchSuggestionsRow extends StatelessWidget {
+  const SearchSuggestionsRow({
+    super.key,
+    required this.suggestions,
+    required this.onUse,
+    this.gutter = OnsetSpacing.gutterPhone,
+  });
+
+  final List<SearchSuggestion> suggestions;
+  final ValueChanged<SearchSuggestion> onUse;
+  final double gutter;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FeedColors.of(context);
+    return Semantics(
+      container: true,
+      label: context.l10n.searchSuggestions,
+      child: SizedBox(
+        height: 52,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.fromLTRB(gutter, 12, gutter, 6),
+          itemCount: suggestions.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 8),
+          itemBuilder: (context, index) {
+            final suggestion = suggestions[index];
+            return PressScale(
+              child: Material(
+                color: colors.surface,
+                shape: StadiumBorder(
+                  side: BorderSide(
+                    color: colors.hairline,
+                    width: OnsetTokens.hairlineWidth,
+                  ),
+                ),
+                child: InkWell(
+                  key: ValueKey('suggestion-${suggestion.text}'),
+                  customBorder: const StadiumBorder(),
+                  onTap: () => onUse(suggestion),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 6,
+                      children: [
+                        Icon(
+                          switch (suggestion.kind) {
+                            SearchSuggestionKind.channel =>
+                              Icons.person_outline_rounded,
+                            SearchSuggestionKind.category =>
+                              Icons.sports_esports_outlined,
+                            SearchSuggestionKind.text => Icons.search_rounded,
+                          },
+                          size: 16,
+                          color: colors.secondary,
+                        ),
+                        Text(
+                          suggestion.text,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colors.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

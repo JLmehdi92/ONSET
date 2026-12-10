@@ -2,6 +2,7 @@ import 'package:extended_text_field/extended_text_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/irc.dart';
@@ -10,15 +11,19 @@ import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/screens/channel/chat/widgets/channel_points_button.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_character_counter.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_restriction_bar.dart';
+import 'package:onset/screens/channel/chat/widgets/chat_warning_dialog.dart';
 import 'package:onset/screens/channel/chat/widgets/emote_text_span_builder.dart';
+import 'package:onset/screens/channel/chat/widgets/unban_request_sheet.dart';
 import 'package:onset/screens/channel/video/player_glyph.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/image_size.dart';
 import 'package:onset/widgets/blurred_container.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
 import 'package:onset/widgets/onset_cached_network_image.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
+import 'package:provider/provider.dart';
 
 class ChatBottomBar extends StatelessWidget {
   final ChatStore chatStore;
@@ -131,8 +136,19 @@ class ChatBottomBar extends StatelessWidget {
           children: [
             if (chatStore.auth.isLoggedIn)
               Observer(
-                builder: (_) =>
-                    ChatRestrictionBar(restriction: chatStore.restriction),
+                builder: (_) => ChatRestrictionBar(
+                  restriction: chatStore.restriction,
+                  onAcknowledge: switch (context
+                      .read<TwitchViewerActionsService?>()) {
+                    final service? => () => acknowledgeChatWarning(
+                      context,
+                      chatStore,
+                      service,
+                    ),
+                    null => null,
+                  },
+                  onAppeal: () => showUnbanRequest(context, chatStore),
+                ),
               ),
             if (chatStore.replyingToMessage != null) ...[
               const Divider(),
@@ -172,6 +188,8 @@ class ChatBottomBar extends StatelessWidget {
                                     launchExternal:
                                         chatStore.settings.launchUrlExternal,
                                     timestamp: chatStore.settings.timestampType,
+                                    nameContrast:
+                                        chatStore.settings.nameColorContrast,
                                     currentChannelId: chatStore.channelId,
                                   ),
                             ),
@@ -212,6 +230,7 @@ class ChatBottomBar extends StatelessWidget {
                       imageUrl: emote.url,
                       useFade: false,
                       height: 28,
+                      memCacheHeight: decodeSize(context, 28),
                       // Malformed third-party sizes (0, missing) fall
                       // back to the image's own width.
                       width: switch ((emote.width, emote.height)) {
@@ -474,11 +493,11 @@ class ChatBottomBar extends StatelessWidget {
                                             ? l.chatInChannelDelayed(
                                                 name: channelDisplayName!,
                                                 seconds: effectiveChatDelay
-                                                    .toInt(),
+                                                    .ceil(),
                                               )
                                             : l.chatDelayed(
                                                 seconds: effectiveChatDelay
-                                                    .toInt(),
+                                                    .ceil(),
                                               )
                                       : channelDisplayName != null
                                       ? l.chatInChannel(
@@ -558,6 +577,7 @@ class ChatBottomBar extends StatelessWidget {
               )
             : BlurredContainer(
                 gradientDirection: GradientDirection.down,
+                onlyWhenSettled: true,
                 padding: EdgeInsets.only(
                   bottom: needsBottomPadding
                       ? MediaQuery.paddingOf(context).bottom
@@ -860,53 +880,56 @@ class _CommandTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = SheetColors.of(context);
-    return Semantics(
-      button: true,
-      label: '/$name, $detail',
-      onTap: onTap,
-      excludeSemantics: true,
-      child: Material(
-        color: colors.raised,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: colors.ring,
-            width: OnsetTokens.hairlineWidth,
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.6,
+      child: Semantics(
+        button: true,
+        label: '/$name, $detail',
+        onTap: onTap,
+        excludeSemantics: true,
+        child: Material(
+          color: colors.raised,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: colors.ring,
+              width: OnsetTokens.hairlineWidth,
+            ),
           ),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            // Taller with large text, within the row's 56 dp.
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: 1,
-              children: [
-                Text(
-                  '/$name',
-                  style: TextStyle(
-                    fontFamily: OnsetTokens.bodyFamily,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: colors.text,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Container(
+              // Taller with large text, within the row's 56 dp.
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 1,
+                children: [
+                  Text(
+                    '/$name',
+                    style: TextStyle(
+                      fontFamily: OnsetTokens.bodyFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: colors.text,
+                    ),
                   ),
-                ),
-                Text(
-                  detail,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontFamily: OnsetTokens.bodyFamily,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                    color: colors.secondary,
+                  Text(
+                    detail,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: OnsetTokens.bodyFamily,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: colors.secondary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

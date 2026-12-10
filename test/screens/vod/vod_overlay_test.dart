@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +44,7 @@ void main() {
     bool skipButtons = true,
     bool? looping,
     VoidCallback? onToggleLoop,
+    bool lockable = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -62,6 +64,7 @@ void main() {
               onToggleLoop: onToggleLoop,
               onCycleChatMode: onCycleChatMode,
               isLandscape: isLandscape,
+              lockable: lockable,
             ),
           ),
         ),
@@ -289,6 +292,68 @@ void main() {
     expect(clipboard, ['https://www.twitch.tv/videos/1000000001?t=10m0s']);
   });
 
+  group('go to time', () {
+    Future<void> openDialog(WidgetTester tester) async {
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Go to time'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(find.text('Go to time'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('jumps to the typed time', (tester) async {
+      await pump(tester);
+      await openDialog(tester);
+      await tester.enterText(find.byType(TextField), '0:12:34');
+      await tester.pump();
+      await tester.tap(find.text('Go'));
+      await tester.pumpAndSettle();
+      expect(controller.calls, contains('seekTo 754'));
+      expect(find.text('Go to time'), findsNothing);
+    });
+
+    testWidgets('refuses a time past the end or unreadable', (tester) async {
+      await pump(tester);
+      await openDialog(tester);
+      await tester.enterText(find.byType(TextField), '2:00:00');
+      await tester.pump();
+      expect(
+        find.text('Enter a time between 0:00 and 1:00:00.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Go'));
+      await tester.pump();
+      expect(controller.calls.where((c) => c.startsWith('seekTo')), isEmpty);
+      await tester.enterText(find.byType(TextField), 'soon');
+      await tester.pump();
+      expect(
+        find.text('Enter a time between 0:00 and 1:00:00.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('clips have no go to time', (tester) async {
+      await pump(
+        tester,
+        media: const PlayerMedia(
+          title: 'clip',
+          ownerId: '42',
+          ownerLogin: 'streamer',
+          ownerDisplayName: 'Streamer',
+          shareLabel: 'Copy link',
+          shareLink: _clipLink,
+        ),
+      );
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Go to time', skipOffstage: false), findsNothing);
+    });
+  });
+
   group('small screens', () {
     const phone = Size(360, 203);
 
@@ -461,6 +526,78 @@ void main() {
         scrollable: find.byType(Scrollable).last,
       );
       expect(find.text('?t=10m0s'), findsOneWidget);
+    });
+  });
+
+  group('hold for double speed', () {
+    testWidgets('holding the video plays at 2× until released', (tester) async {
+      controller.status = VodPlaybackStatus.playing;
+      controller.setPlaybackRate(1.5);
+      await pump(tester);
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(VodOverlay)) + const Offset(0, -150),
+      );
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      expect(controller.playbackRate, 2.0);
+      expect(find.byKey(const ValueKey('hold-speed-badge')), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.playbackRate, 1.5);
+      expect(find.byKey(const ValueKey('hold-speed-badge')), findsNothing);
+    });
+
+    testWidgets('holding a paused video changes nothing', (tester) async {
+      await pump(tester);
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(VodOverlay)) + const Offset(0, -150),
+      );
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.calls.where((c) => c.startsWith('rate')), isEmpty);
+    });
+  });
+
+  group('screen lock', () {
+    testWidgets('only a lockable player offers the lock', (tester) async {
+      await pump(tester);
+      expect(find.byTooltip('Lock screen'), findsNothing);
+      await pump(tester, lockable: true);
+      expect(find.byTooltip('Lock screen'), findsOneWidget);
+    });
+
+    testWidgets('locking hides the controls and ignores taps until unlocked', (
+      tester,
+    ) async {
+      await pump(tester, lockable: true);
+      await tester.tap(find.byTooltip('Lock screen'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Settings'), findsNothing);
+      controller.calls.clear();
+
+      await tester.tapAt(tester.getCenter(find.byType(VodOverlay)));
+      await tester.pumpAndSettle();
+      expect(controller.calls, isNot(contains('tap')));
+      expect(find.byTooltip('Unlock screen'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Unlock screen'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Settings'), findsOneWidget);
+      expect(find.byTooltip('Unlock screen'), findsNothing);
+    });
+
+    testWidgets('a held lock does not speed the video up', (tester) async {
+      controller.status = VodPlaybackStatus.playing;
+      await pump(tester, lockable: true);
+      await tester.tap(find.byTooltip('Lock screen'));
+      await tester.pumpAndSettle();
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(VodOverlay)) + const Offset(0, -150),
+      );
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      await gesture.up();
+      await tester.pump(const Duration(seconds: 5));
+      expect(controller.playbackRate, 1.0);
     });
   });
 }

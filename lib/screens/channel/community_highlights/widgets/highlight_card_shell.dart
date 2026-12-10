@@ -28,7 +28,9 @@ class HighlightCardShell extends StatelessWidget {
     this.headline,
     this.body,
     this.onDismiss,
+    this.dismissTooltip,
     this.footer,
+    this.interactiveBody = false,
   });
 
   final IconData icon;
@@ -54,8 +56,11 @@ class HighlightCardShell extends StatelessWidget {
   final Widget? body;
   final VoidCallback? onDismiss;
 
+  final String? dismissTooltip;
+
   /// Shown below, expanded or not (the raid's Watch button).
   final Widget? footer;
+  final bool interactiveBody;
 
   @override
   Widget build(BuildContext context) {
@@ -169,7 +174,7 @@ class HighlightCardShell extends StatelessWidget {
                           const SizedBox(height: 44),
                         if (onDismiss != null)
                           IconButton(
-                            tooltip: context.l10n.commonHide,
+                            tooltip: dismissTooltip ?? context.l10n.commonHide,
                             style: IconButton.styleFrom(
                               fixedSize: const Size(40, 44),
                               minimumSize: const Size(40, 44),
@@ -210,7 +215,10 @@ class HighlightCardShell extends StatelessWidget {
                     child: expanded && body != null
                         ? Padding(
                             padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-                            child: ExcludeSemantics(child: body),
+                            child: ExcludeSemantics(
+                              excluding: !interactiveBody,
+                              child: body,
+                            ),
                           )
                         : const SizedBox(width: double.infinity),
                   ),

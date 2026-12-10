@@ -1,8 +1,8 @@
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:onset/l10n/l10n.dart';
-import 'package:onset/models/irc.dart';
 import 'package:onset/screens/channel/chat/emote_menu/emote_menu_section.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/widgets/sheet/onset_panel.dart';
@@ -58,33 +58,27 @@ class RecentEmotesPanel extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(panel ? 6 : 4, 4, panel ? 6 : 4, 10),
             itemBuilder: (context, index) {
               final emote = chatStore.assetsStore.recentEmotes[index];
-              final validEmotes = [
-                ...chatStore.assetsStore.emoteToObject.values,
-                ...chatStore.assetsStore.userEmoteToObject.values,
-              ];
-              final matchingEmotes = validEmotes.where(
-                (existingEmote) =>
-                    existingEmote.name == emote.name &&
-                    existingEmote.type == emote.type,
-              );
+              final match = [
+                chatStore.assetsStore.emoteToObject[emote.name],
+                chatStore.assetsStore.userEmoteToObject[emote.name],
+              ].firstWhereOrNull((e) => e != null && e.type == emote.type);
 
+              final locked = match == null;
+              void details() => showEmoteDetails(
+                context,
+                chatStore: chatStore,
+                emote: emote,
+                onRemoveRecent: () =>
+                    chatStore.assetsStore.removeRecentEmote(emote),
+              );
               return EmoteCell(
                 emote: emote,
-                url: matchingEmotes.isNotEmpty
-                    ? matchingEmotes.first.url
-                    : emote.url,
-                locked: matchingEmotes.isEmpty,
-                onTap: matchingEmotes.isNotEmpty
-                    ? () => chatStore.addEmote(emote)
-                    : null,
+                url: match?.url ?? emote.url,
+                locked: locked,
+                onTap: locked ? details : () => chatStore.addEmote(emote),
                 onLongPress: () {
                   HapticFeedback.lightImpact();
-
-                  IRCMessage.showEmoteDetailsBottomSheet(
-                    context,
-                    emote: emote,
-                    launchExternal: chatStore.settings.launchUrlExternal,
-                  );
+                  details();
                 },
               );
             },

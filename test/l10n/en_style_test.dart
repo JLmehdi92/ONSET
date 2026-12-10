@@ -150,6 +150,11 @@ void main() {
 /// Values that keep a capital the checker reads as Title Case, by key, with
 /// the reason.
 const _titleCaseKept = {
+  'settingsTwitchFamilyCenter': 'Family Center is the name of Twitch\'s page.',
+  'modToolsModView': 'Mod View is the name of Twitch\'s moderation page.',
+  'chatModActionWithReason':
+      'line is a sentence of its own, with its full stop: "Reason" starts '
+      'the next one.',
   'channelWebFallback':
       'notice is a sentence of its own: "Switching" starts the next one.',
 };
@@ -168,6 +173,7 @@ const _endsWithSentence = {
 
 /// Names and words that keep their capital inside an English sentence.
 const _properNouns = {
+  'VIPs',
   'ONSET',
   'Twitch',
   'Hype',
@@ -186,7 +192,11 @@ const _properNouns = {
   'Bit',
   'Tier',
   'Prime',
+  'Gaming',
+  'Partner',
   'Turbo',
+  'Drop',
+  'Drops',
   'AutoMod',
   'BetterTTV',
   'FrankerFaceZ',
@@ -195,6 +205,9 @@ const _properNouns = {
   'Android',
   'iOS',
   'Amazon',
+  'Google',
+  'Cast',
+  'DJs',
   'Wi-Fi',
   'WebView',
   'GIF',

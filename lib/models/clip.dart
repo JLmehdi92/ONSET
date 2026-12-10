@@ -20,12 +20,24 @@ enum ClipPeriod {
 /// other sorts (verified 2026-10-13).
 enum ClipSort {
   top('VIEWS_DESC'),
-  trending('TRENDING');
+  trending('TRENDING'),
+  newest('VIEWS_DESC'),
+  oldest('VIEWS_DESC');
 
   const ClipSort(this.gqlName);
 
   final String gqlName;
+
+  ClipSort get fetched => this == trending ? trending : top;
+
+  List<Clip> order(List<Clip> clips) => switch (this) {
+    newest => [...clips]..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+    oldest => [...clips]..sort((a, b) => a.createdAt.compareTo(b.createdAt)),
+    top || trending => clips,
+  };
 }
+
+typedef ClipDateRange = ({DateTime start, DateTime end});
 
 final _slugPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$');
 
@@ -53,6 +65,7 @@ class Clip {
     this.gameName,
     this.vodId,
     this.vodOffsetSeconds,
+    this.isFeatured = false,
   });
 
   /// Parses a GQL `Clip` node. Optional fields that are missing or of the
@@ -100,6 +113,46 @@ class Clip {
       vodOffsetSeconds: vodId == null || offset == null || offset < 0
           ? null
           : _nonNegative(offset),
+      isFeatured: node['isFeatured'] == true,
+    );
+  }
+
+  static Clip? tryHelix(Object? node, {String broadcasterLogin = ''}) {
+    if (node is! Map) return null;
+    final id = node['id'];
+    final createdAt = DateTime.tryParse('${node['created_at']}');
+    final duration = node['duration'];
+    if (id is! String ||
+        !isValidClipSlug(id) ||
+        createdAt == null ||
+        duration is! num ||
+        !duration.isFinite) {
+      return null;
+    }
+    final vodId = _as<String>(node['video_id']);
+    final offset = _as<num>(node['vod_offset']);
+    final hasVod = vodId != null && vodId.isNotEmpty;
+    final thumbnail = _as<String>(node['thumbnail_url']);
+    return Clip(
+      id: id,
+      slug: id,
+      title: _as<String>(node['title']) ?? '',
+      viewCount: _nonNegative(_as<num>(node['view_count'])) ?? 0,
+      createdAt: createdAt,
+      durationSeconds: _nonNegative(duration) ?? 0,
+      broadcasterId: _as<String>(node['broadcaster_id']) ?? '',
+      broadcasterLogin: broadcasterLogin,
+      broadcasterDisplayName: _as<String>(node['broadcaster_name']) ?? '',
+      thumbnailUrl: thumbnail != null && thumbnail.startsWith('https://')
+          ? thumbnail
+          : null,
+      curatorDisplayName: _as<String>(node['creator_name']),
+      gameId: _as<String>(node['game_id']),
+      vodId: hasVod ? vodId : null,
+      vodOffsetSeconds: hasVod && offset != null && offset >= 0
+          ? _nonNegative(offset)
+          : null,
+      isFeatured: node['is_featured'] == true,
     );
   }
 
@@ -123,6 +176,7 @@ class Clip {
   /// The VOD the clip was cut from, while it still exists.
   final String? vodId;
   final int? vodOffsetSeconds;
+  final bool isFeatured;
 
   Duration get duration => Duration(seconds: durationSeconds);
 
@@ -136,7 +190,13 @@ class Clip {
 /// Anonymous clients cannot page further (cursor paging is integrity-gated),
 /// so this is a single page of up to 100 clips.
 class ClipPage {
-  const ClipPage({required this.items, required this.hasMore});
+  const ClipPage({
+    required this.items,
+    required this.hasMore,
+    this.featuredKnown = true,
+  });
+
+  final bool featuredKnown;
 
   final List<Clip> items;
 
@@ -218,3 +278,27 @@ T? _as<T>(Object? value) => value is T ? value : null;
 /// [value] as a whole number, at least 0; null when not finite.
 int? _nonNegative(num? value) =>
     value == null || !value.isFinite ? null : math.max(0, value.toInt());
+
+class ClipExtras {
+  const ClipExtras({required this.autoClip, required this.hasPortrait});
+
+  static ClipExtras? tryParse(Object? clip) {
+    if (clip is! Map) return null;
+    final assets = clip['assets'] is List ? clip['assets'] as List : const [];
+    final hasPortrait = assets.any(
+      (asset) =>
+          asset is Map &&
+          asset['type'] == 'RECOMPOSED' &&
+          asset['aspectRatio'] is num &&
+          (asset['aspectRatio'] as num) > 0 &&
+          (asset['aspectRatio'] as num) < 1,
+    );
+    return ClipExtras(
+      autoClip: clip['isAutoCurated'] == true,
+      hasPortrait: hasPortrait,
+    );
+  }
+
+  final bool autoClip;
+  final bool hasPortrait;
+}

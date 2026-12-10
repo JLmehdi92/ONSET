@@ -5,37 +5,61 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:mobx/mobx.dart';
+import 'package:onset/apis/twitch_channel_profile_service.dart';
 import 'package:onset/apis/twitch_chat_history_service.dart';
 import 'package:onset/apis/twitch_chat_rules_service.dart';
+import 'package:onset/apis/twitch_community_service.dart';
+import 'package:onset/apis/twitch_points_service.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
+import 'package:onset/apis/twitch_vod_service.dart';
 import 'package:onset/apis/twitch_watch_streak_service.dart';
+import 'package:onset/l10n/enum_labels.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/community_highlights.dart';
+import 'package:onset/models/creator_goal.dart';
+import 'package:onset/models/drop_campaign.dart';
+import 'package:onset/models/playback_access_token.dart';
+import 'package:onset/models/private_callout.dart';
 import 'package:onset/models/raid_arrival.dart';
 import 'package:onset/models/stream.dart';
+import 'package:onset/models/stream_push.dart';
 import 'package:onset/models/vod.dart';
+import 'package:onset/models/watch_streak.dart';
+import 'package:onset/models/weekly_rewards.dart';
 import 'package:onset/screens/channel/celebrations/celebration_overlay.dart';
 import 'package:onset/screens/channel/celebrations/subtle_celebrations.dart';
 import 'package:onset/screens/channel/channel_info.dart';
 import 'package:onset/screens/channel/channel_top_overlays.dart';
 import 'package:onset/screens/channel/chat/details/chat_details.dart';
 import 'package:onset/screens/channel/chat/incoming_raid.dart';
+import 'package:onset/screens/channel/chat/mod_tools/mod_events.dart';
+import 'package:onset/screens/channel/chat/overlay_chat_frame.dart';
+import 'package:onset/screens/channel/chat/overlay_chat_placement.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/screens/channel/chat/stores/chat_tabs_store.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_bottom_bar.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_tabs.dart';
+import 'package:onset/screens/channel/chat/widgets/drops_card.dart';
 import 'package:onset/screens/channel/chat/widgets/overlay_chat_scope.dart';
 import 'package:onset/screens/channel/community_highlights/gift_bomb_feed.dart';
+import 'package:onset/screens/channel/community_highlights/pinned_notice.dart';
 import 'package:onset/screens/channel/community_highlights/raid_departure.dart';
 import 'package:onset/screens/channel/community_highlights/stores/community_highlights_store.dart';
 import 'package:onset/screens/channel/community_highlights/widgets/pinned_chat_text.dart';
 import 'package:onset/screens/channel/community_highlights/widgets/raid_heading_overlay.dart';
+import 'package:onset/screens/channel/double_tap.dart';
+import 'package:onset/screens/channel/followed_channels_drawer.dart';
+import 'package:onset/screens/channel/goals/creator_goal_banner.dart';
 import 'package:onset/screens/channel/hype_train/stores/hype_train_store.dart';
 import 'package:onset/screens/channel/landscape_chat_cycle.dart';
 import 'package:onset/screens/channel/portrait_split.dart';
 import 'package:onset/screens/channel/stores/channel_events_store.dart';
 import 'package:onset/screens/channel/stores/channel_info_store.dart';
+import 'package:onset/screens/channel/stores/follow_prompts.dart';
+import 'package:onset/screens/channel/stream_end.dart';
 import 'package:onset/screens/channel/tablet_video_column.dart';
 import 'package:onset/screens/channel/video/content_warning_gate.dart';
+import 'package:onset/screens/channel/video/free_preview.dart';
 import 'package:onset/screens/channel/video/ivs_stats_panel.dart';
 import 'package:onset/screens/channel/video/ivs_video.dart';
 import 'package:onset/screens/channel/video/latency_pill.dart';
@@ -55,15 +79,20 @@ import 'package:onset/screens/channel/video/web_content_gate.dart';
 import 'package:onset/screens/channel_profile/channel_profile_screen.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/screens/vod/channel_videos.dart';
+import 'package:onset/screens/vod/vod_screen.dart';
 import 'package:onset/services/playback_focus.dart';
 import 'package:onset/services/realtime/twitch_eventsub_client.dart';
 import 'package:onset/stores/whisper_store.dart';
 import 'package:onset/theme.dart';
+import 'package:onset/utils/common_utils.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/link_router.dart';
 import 'package:onset/utils/modal_bottom_sheet.dart';
 import 'package:onset/utils/pip_callbacks.dart';
+import 'package:onset/widgets/announce.dart';
 import 'package:onset/widgets/blurred_container.dart';
 import 'package:onset/widgets/draggable_divider.dart';
+import 'package:onset/widgets/follow/follow_flow.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
 import 'package:onset/widgets/onset_notification.dart';
 import 'package:onset/widgets/sheet/onset_panel.dart';
@@ -84,13 +113,29 @@ class VideoChat extends StatefulWidget {
   /// overlay fades out, the chat welcomes them and the raid is pinned.
   final RaidArrival? raidArrival;
 
+  final bool startChatOnly;
+  final bool offerFollow;
+
   const VideoChat({
     super.key,
     required this.userId,
     required this.userName,
     required this.userLogin,
     this.raidArrival,
+    this.startChatOnly = false,
+    this.offerFollow = false,
   });
+
+  static bool leaveForShell() {
+    for (final state in _VideoChatState._alive.reversed) {
+      if (!state.mounted) continue;
+      if (state._videoStore.paused || !state.context.settingsStore.showVideo) {
+        return true;
+      }
+      return state._handOffToMiniPlayer();
+    }
+    return true;
+  }
 
   /// The page of [login]'s channel when it is open (the latest one), or
   /// null.
@@ -98,7 +143,7 @@ class VideoChat extends StatefulWidget {
     final name = login.toLowerCase();
     for (final state in _VideoChatState._alive.reversed) {
       if (state.widget.userLogin.toLowerCase() != name) continue;
-      final route = ModalRoute.of(state.context);
+      final route = state._route;
       if (route != null && route.isActive) return route;
     }
     return null;
@@ -112,6 +157,7 @@ class _VideoChatState extends State<VideoChat>
     with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _videoKey = GlobalKey();
   final _chatKey = GlobalKey();
+  ModalRoute<dynamic>? _route;
 
   /// Real-time channel events: celebrations, creator goals and channel
   /// points (the hype train has its own store below).
@@ -127,9 +173,13 @@ class _VideoChatState extends State<VideoChat>
     viewerId: context.authStore.user.details?.id,
     tokenProvider: () async => context.authStore.twitchWebToken,
     // The viewer's watch streak, atop the points panel like Twitch.
+    pointsService: context.read<TwitchPointsService?>(),
     watchStreakService: context.read<TwitchWatchStreakService?>(),
+    viewerActionsService: context.read<TwitchViewerActionsService?>(),
+    communityService: context.read<TwitchCommunityService?>(),
     channelName: widget.userName,
     isChannelLive: () => _videoStore.streamInfo != null,
+    paidPromotionOf: context.read<TwitchVodService?>()?.streamHasPaidPromotion,
   );
 
   /// Whether the viewer follows this channel and, beside a tablet's video,
@@ -144,12 +194,69 @@ class _VideoChatState extends State<VideoChat>
     );
   }();
 
+  late final FollowPrompts _followPrompts = FollowPrompts(
+    following: _infoStore.following,
+    canFollow: () => mounted && FollowFlow.actionsOf(context) != null,
+    onCallout: _showFollowCallout,
+    onOfferFollow: () => unawaited(_offerFollow()),
+    offerFollow: widget.offerFollow,
+  );
+
+  Future<void> _noticeRestriction() async {
+    final profiles = context.read<TwitchChannelProfileService?>();
+    if (profiles == null) return;
+    final bool restricted;
+    try {
+      restricted = await profiles.isRestricted(widget.userId);
+    } catch (_) {
+      return;
+    }
+    if (!mounted || !restricted) return;
+    _primaryChatStore?.addLocalNotice(
+      L10n.current.channelRestrictedBanner(name: widget.userName),
+    );
+  }
+
+  void _showFollowCallout() {
+    final l = L10n.current;
+    _primaryChatStore?.addLocalNotice(
+      l.followCalloutLine(name: widget.userName),
+      actionLabel: l.channelFollow,
+      onAction: () => unawaited(_followFromPrompt()),
+    );
+  }
+
+  Future<void> _offerFollow() => _followFromPrompt(confirm: true);
+
+  Future<void> _followFromPrompt({bool confirm = false}) async {
+    if (!mounted) return;
+    await FollowFlow.followFromPrompt(
+      context,
+      id: widget.userId,
+      name: widget.userName,
+      following: _infoStore.following.value,
+      confirm: confirm,
+      onChanged: (now) => _infoStore.following.value = now,
+    );
+  }
+
   /// Asks about the viewer again when they become known (a cold start) or
   /// change (signed in or out).
   ReactionDisposer? _viewerReaction;
 
+  ReactionDisposer? _streamEndReaction;
+  StreamTwitch? _liveStream;
+  Vod? _latestBroadcast;
+  var _streamEndEpoch = 0;
+  late final _streamEnd = StreamEndLookup(
+    api: context.twitchApi,
+    vods: context.twitchVodService,
+  );
+
   // PiP drag state - essential only
-  double _pipDragDistance = 0;
+  final _pipDrag = ValueNotifier<double>(0);
+  double get _pipDragDistance => _pipDrag.value;
+  set _pipDragDistance(double value) => _pipDrag.value = value;
   bool _isPipDragging = false;
 
   /// Two fingers on the landscape video: the swipe to picture-in-picture
@@ -160,6 +267,11 @@ class _VideoChatState extends State<VideoChat>
   /// the side column on screen is the one it opened (full screen beside
   /// the chat: no info area under a tablet's video).
   late final _chatCycle = LandscapeChatCycle(_chatTabsStore.settingsStore);
+
+  late final _videoTaps = VideoTaps(
+    onSingle: () => _videoStore.handleVideoTap(),
+    onDouble: _cycleLandscapeChatMode,
+  );
 
   /// Where the mature-content warning stands. Pending until it has read
   /// the labels: the stream plays, but it may not leave the screen yet.
@@ -232,6 +344,7 @@ class _VideoChatState extends State<VideoChat>
           listenEvents: context.read<TwitchEventSubClient>().listen,
           chatRulesService: context.read<TwitchChatRulesService>(),
           chatHistoryService: context.read<TwitchChatHistoryService?>(),
+          viewerActionsService: context.read<TwitchViewerActionsService?>(),
           primaryChannelId: widget.userId,
           primaryChannelLogin: widget.userLogin,
           primaryDisplayName: widget.userName,
@@ -268,6 +381,29 @@ class _VideoChatState extends State<VideoChat>
   /// null while the setting is off. Never handed to the mini window.
   HypeTrainStore? _hypeTrainStore;
   ReactionDisposer? _hypeTrainSettingReaction;
+
+  FreePreviewController? _freePreview;
+  VoidCallback? _useWebPlayer;
+
+  Future<void> _startFreePreview(IvsVideoStore store) async {
+    final endsAt = store.freePreviewEndsAt;
+    if (!mounted || endsAt == null || !endsAt.isAfter(DateTime.now())) return;
+    final preview = FreePreviewController(
+      endsAt: endsAt,
+      onExpired: () {
+        if (identical(_videoStore, store) && !store.paused) {
+          store.handlePausePlay();
+        }
+      },
+    );
+    setState(() => _freePreview = preview);
+    final tier = await store.freePreviewTier();
+    if (tier != null && mounted && identical(_freePreview, preview)) {
+      preview.tier = tier;
+    }
+  }
+
+  var _landscape = false;
 
   void _syncHypeTrainStore() {
     final show = context.settingsStore.showHypeTrain;
@@ -307,6 +443,14 @@ class _VideoChatState extends State<VideoChat>
   /// Subtle.
   ReactionDisposer? _subtleCelebrations;
 
+  StreamSubscription<PinnedChatMessage>? _newPins;
+
+  void _sayPinned(PinnedChatMessage pin) {
+    final text = pinnedNotice(pin, L10n.current);
+    _primaryChatStore?.addLocalNotice(text);
+    announce(context, text);
+  }
+
   /// The video channel's own chat, once it is up.
   ChatStore? get _primaryChatStore =>
       _chatTabsStore.tabs.where((tab) => tab.isPrimary).firstOrNull?.chatStore;
@@ -326,7 +470,17 @@ class _VideoChatState extends State<VideoChat>
             view != null &&
             isLargeScreenSize(view.physicalSize / view.devicePixelRatio),
         onGoAlong: _goAlongWithRaid,
+        isPinHidden: (id) =>
+            context.settingsStore.hiddenPinnedChatIds.contains(id),
+        onHidePin: context.settingsStore.hidePinnedChat,
+        pollVoter: _pollVoter(),
+        raidMembership: _raidMembership(),
+        pinRemover: (pinId) async =>
+            await _primaryChatStore?.unpinMessage(pinId) ??
+            ViewerActionOutcome.failed,
+        canRemovePins: () => _primaryChatStore?.canPinMessages ?? false,
       );
+      _newPins = _highlightsStore!.newPins.listen(_sayPinned);
       _giftBombFeed = feedGiftBombs(
         latest: () => _primaryChatStore?.latestGiftBomb,
         show: (bomb) => _highlightsStore?.showGiftBomb(
@@ -353,6 +507,8 @@ class _VideoChatState extends State<VideoChat>
       _incomingRaidFeed = null;
       _raidCancelFeed?.call();
       _raidCancelFeed = null;
+      unawaited(_newPins?.cancel());
+      _newPins = null;
       _highlightsStore!.dispose();
       _highlightsStore = null;
     }
@@ -360,6 +516,37 @@ class _VideoChatState extends State<VideoChat>
 
   /// The raid left while this channel was on screen: go along with it, as
   /// Twitch does (not from behind a VOD, the mini player or PiP).
+  PollVoter? _pollVoter() {
+    final service = context.read<TwitchViewerActionsService?>();
+    final auth = context.authStore;
+    final userId = auth.user.details?.id;
+    if (service == null || userId == null || auth.twitchWebToken == null) {
+      return null;
+    }
+    return ({required pollId, required choiceId}) => service.voteInPoll(
+      pollId: pollId,
+      choiceId: choiceId,
+      userId: userId,
+      authToken: auth.twitchWebToken ?? '',
+    );
+  }
+
+  RaidMembership? _raidMembership() {
+    final service = context.read<TwitchViewerActionsService?>();
+    final auth = context.authStore;
+    if (service == null ||
+        auth.user.details?.id == null ||
+        auth.twitchWebToken == null) {
+      return null;
+    }
+    return (raidId, {required join}) {
+      final token = auth.twitchWebToken ?? '';
+      return join
+          ? service.joinRaid(raidId: raidId, authToken: token)
+          : service.leaveRaid(raidId: raidId, authToken: token);
+    };
+  }
+
   void _goAlongWithRaid(OutgoingRaid raid) {
     if (!_canLeaveWithRaid()) return;
     _departToRaid(raid);
@@ -370,7 +557,7 @@ class _VideoChatState extends State<VideoChat>
   /// close; a page on top (a VOD, settings) keeps the viewer where they are.
   bool _canLeaveWithRaid() {
     if (!mounted || _videoStore.isInPipMode) return false;
-    final route = ModalRoute.of(context);
+    final route = _route;
     if (route == null || !route.isActive) return false;
     if (!route.isCurrent) {
       Navigator.of(context).popUntil((r) => r == route || r is! PopupRoute);
@@ -601,10 +788,31 @@ class _VideoChatState extends State<VideoChat>
     );
   }
 
+  SettingsStore? _chatOnlySettings;
+
+  void _hideVideoForChatOnlyStart() {
+    if (!widget.startChatOnly) return;
+    final settings = context.settingsStore;
+    runInAction(() => settings.chatOnlyForPage = true);
+    _chatOnlySettings = settings;
+  }
+
+  void _restoreVideoAfterChatOnlyStart() {
+    final settings = _chatOnlySettings;
+    if (settings != null) runInAction(() => settings.chatOnlyForPage = false);
+  }
+
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+
+  bool get _hasFollowedDrawer =>
+      !context.isLargeScreen && context.authStore.isLoggedIn;
+
   @override
   void initState() {
     super.initState();
     _alive.add(this);
+    _pinching.addListener(_cancelVideoTapOnPinch);
+    _hideVideoForChatOnlyStart();
 
     // Build the player first — this adopts the live player back from the mini
     // window when we're restoring this same channel (seamless, no reload).
@@ -634,7 +842,31 @@ class _VideoChatState extends State<VideoChat>
     // Not awaited: the channel must open at the same speed it always did, and
     // a real-time connection failing is not a reason to delay playback.
     unawaited(_eventsStore.connect());
+    _entitlementChanges = _eventsStore.entitlementChanges.listen(
+      (_) => _refreshEmotesOfEveryTab(),
+    );
+    _shoutouts = _eventsStore.shoutouts.listen(_showShoutout);
+    _streamPushes = _eventsStore.streamPushes.listen(_applyStreamPush);
+    _goalsReached = _eventsStore.goalsReached.listen(_showGoalReached);
+    _streakChanges = _eventsStore.watchStreakChanges.listen(
+      _showWatchStreakChange,
+    );
+    _communityDrops = _eventsStore.communityDrops.listen(
+      (campaign) => _primaryChatStore?.addLocalNotice(
+        communityDropsLine(campaign, widget.userName, L10n.current),
+      ),
+    );
+    _privateCallouts = _eventsStore.privateCallouts.listen(_showPrivateCallout);
+    _predictionWins = _eventsStore.predictionWins.listen(_showPredictionWin);
+    _communityMoments = _eventsStore.communityMoments.listen(
+      (_) => _primaryChatStore?.addLocalNotice(
+        L10n.current.momentChatLine(channel: widget.userName),
+      ),
+    );
     _infoStore.start();
+    _followPrompts.start();
+    unawaited(_noticeRestriction());
+    _watchStreamEnd();
     final auth = context.authStore;
     _viewerReaction = reaction(
       (_) => auth.user.details?.id,
@@ -644,18 +876,20 @@ class _VideoChatState extends State<VideoChat>
     // If the native engine fails to load the stream (offline, geo-block, or a
     // Twitch API change), fall back to the WebView engine for this session so
     // the player never dies silently.
-    void fallbackToWeb() {
-      // Only once, and only for the store this callback was attached to.
+    void switchToWeb() {
       if (!mounted || !identical(_videoStore, store)) return;
       // Twitch refusing the stream (subscribers only, region, ban) is said,
       // since the web player may not play it either.
       final notice = store is IvsVideoStore ? store.refusalNotice : null;
       setState(() {
+        _freePreview?.dispose();
+        _freePreview = null;
         store.dispose();
         _videoStore = _buildPlayerController(forceWeb: true)
           ..setContentGate(_contentGate);
         _liveProgress.attach(_videoStore);
       });
+      _watchStreamEnd();
       if (notice != null) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
           SnackBar(
@@ -667,6 +901,28 @@ class _VideoChatState extends State<VideoChat>
           ),
         );
       }
+    }
+
+    void fallbackToWeb() {
+      // Only once, and only for the store this callback was attached to.
+      if (!mounted || !identical(_videoStore, store)) return;
+      final preview = _freePreview;
+      if (preview != null &&
+          store is IvsVideoStore &&
+          (preview.expired ||
+              store.refusalNotice?.refusal ==
+                  PlaybackRefusal.subscribersOnly)) {
+        preview.expire();
+        return;
+      }
+      switchToWeb();
+    }
+
+    if (store is IvsVideoStore) {
+      _useWebPlayer = switchToWeb;
+      unawaited(
+        store.ready.then((_) => _startFreePreview(store), onError: (_) {}),
+      );
     }
 
     if (store is NativeVideoStore) {
@@ -699,9 +955,7 @@ class _VideoChatState extends State<VideoChat>
     // Attach listener to the controller (not the derived animation) so it
     // survives _springBackAnimation being reassigned in _animateSpringBack.
     _animationController.addListener(() {
-      setState(() {
-        _pipDragDistance = _springBackAnimation.value;
-      });
+      _pipDragDistance = _springBackAnimation.value;
     });
 
     // Register as observer for app lifecycle events
@@ -716,7 +970,7 @@ class _VideoChatState extends State<VideoChat>
       latest: () => _eventsStore.celebration,
       subtle: () =>
           settings.showCelebrations &&
-          settings.celebrationsOnVideo == CelebrationsOnVideo.subtle,
+          settings.celebrationsSubtle(landscape: _landscape),
       post: (line) => _primaryChatStore?.addLocalNotice(line),
       clear: _eventsStore.clearCelebration,
     );
@@ -776,10 +1030,58 @@ class _VideoChatState extends State<VideoChat>
   /// state after this one set it: set it again once that one is gone.
   void _reassertAfterReplaced() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted || _route?.isCurrent != true) return;
       _reassertScreenState();
     });
   }
+
+  void _watchStreamEnd() {
+    _streamEndReaction?.call();
+    final store = _videoStore;
+    _streamEndReaction = reaction(
+      (_) =>
+          (live: store.streamInfo, offline: store.offlineChannelInfo != null),
+      (state) => _onLiveState(state.live, offline: state.offline),
+      fireImmediately: true,
+    );
+  }
+
+  void _onLiveState(StreamTwitch? live, {required bool offline}) {
+    if (live != null) {
+      _streamEndEpoch++;
+      _liveStream = live;
+      if (_latestBroadcast != null) setState(() => _latestBroadcast = null);
+      return;
+    }
+    if (!offline) return;
+    final epoch = ++_streamEndEpoch;
+    final ended = _liveStream;
+    _liveStream = null;
+    unawaited(_showLatestBroadcast(ended, epoch));
+  }
+
+  Future<void> _showLatestBroadcast(StreamTwitch? ended, int epoch) async {
+    final login = widget.userLogin;
+    final vod = ended == null
+        ? await _streamEnd.latestBroadcast(login)
+        : await _streamEnd.latestBroadcastIfOffline(login);
+    if (!mounted || epoch != _streamEndEpoch || vod == null) return;
+    setState(() => _latestBroadcast = vod);
+    if (ended == null || !isVodOfBroadcast(vod, ended)) return;
+    if (!_canSwitchToBroadcast) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(content: Text(context.l10n.streamEndedPlayingBroadcast)),
+      );
+    unawaited(VodScreen.open(context, vodId: vod.id, vod: vod));
+  }
+
+  bool get _canSwitchToBroadcast =>
+      _route?.isCurrent == true &&
+      !_videoStore.isInPipMode &&
+      _videoStore.settingsStore.showVideo &&
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
@@ -788,10 +1090,22 @@ class _VideoChatState extends State<VideoChat>
     if (state == AppLifecycleState.resumed) {
       _videoStore.handleAppResume();
       _hypeTrainStore?.handleAppResume();
+      _highlightsStore?.handleAppResume();
+      for (final tab in _chatTabsStore.tabs) {
+        tab.chatStore?.handleAppResume();
+      }
       unawaited(_eventsStore.resume());
     } else if (state == AppLifecycleState.paused) {
+      if (_videoStore case final IvsVideoStore store) {
+        unawaited(store.handleAppBackground());
+      }
       // Points and celebrations matter only on screen.
       _eventsStore.pause();
+      _hypeTrainStore?.handleAppBackground();
+      _highlightsStore?.handleAppBackground();
+      for (final tab in _chatTabsStore.tabs) {
+        tab.chatStore?.handleAppBackground();
+      }
       unawaited(_liveProgress.save(report: true));
     }
   }
@@ -832,11 +1146,9 @@ class _VideoChatState extends State<VideoChat>
     }
 
     _animationController.stop(); // Stop any ongoing animation
-    setState(() {
-      _isPipDragging = true;
-      _pipDragDistance = 0;
-      _isInPipTriggerZone = false;
-    });
+    _isPipDragging = true;
+    _pipDragDistance = 0;
+    _isInPipTriggerZone = false;
   }
 
   void _handlePipDragUpdate(DragUpdateDetails details) {
@@ -845,28 +1157,28 @@ class _VideoChatState extends State<VideoChat>
     }
     // A second finger came down: this is a pinch, not a swipe.
     if (_pinching.value) {
-      setState(() => _isPipDragging = false);
+      _isPipDragging = false;
       _animateSpringBack();
       return;
     }
 
-    setState(() {
-      _pipDragDistance += details.delta.dy;
-      _pipDragDistance = _pipDragDistance.clamp(0, _pipMaxDragDistance);
+    _pipDragDistance = (_pipDragDistance + details.delta.dy).clamp(
+      0,
+      _pipMaxDragDistance,
+    );
 
-      // Check if we've entered or exited the trigger zone for haptic feedback
-      final wasInTriggerZone = _isInPipTriggerZone;
-      _isInPipTriggerZone = _pipDragDistance >= _pipTriggerDistance;
+    // Check if we've entered or exited the trigger zone for haptic feedback
+    final wasInTriggerZone = _isInPipTriggerZone;
+    _isInPipTriggerZone = _pipDragDistance >= _pipTriggerDistance;
 
-      // Provide haptic feedback when entering the trigger zone
-      if (!wasInTriggerZone && _isInPipTriggerZone) {
-        HapticFeedback.mediumImpact(); // Entering trigger zone
-      }
-      // Provide subtle haptic feedback when exiting the trigger zone
-      else if (wasInTriggerZone && !_isInPipTriggerZone) {
-        HapticFeedback.lightImpact(); // Exiting trigger zone
-      }
-    });
+    // Provide haptic feedback when entering the trigger zone
+    if (!wasInTriggerZone && _isInPipTriggerZone) {
+      HapticFeedback.mediumImpact(); // Entering trigger zone
+    }
+    // Provide subtle haptic feedback when exiting the trigger zone
+    else if (wasInTriggerZone && !_isInPipTriggerZone) {
+      HapticFeedback.lightImpact(); // Exiting trigger zone
+    }
   }
 
   void _handlePipDragEnd(DragEndDetails details) {
@@ -901,12 +1213,18 @@ class _VideoChatState extends State<VideoChat>
     // A covered stream (or one whose labels are still being read) stays
     // here until its warning is clear.
     if (!_contentGate.allowsLeaving) return;
-    final store = _videoStore;
-    // Only the IVS (texture) engine can hand its live player to the mini.
-    if (store is! IvsVideoStore) {
-      store.requestPictureInPicture();
+    if (_videoStore is! IvsVideoStore) {
+      _videoStore.requestPictureInPicture();
       return;
     }
+    if (_handOffToMiniPlayer()) Navigator.of(context).pop();
+  }
+
+  bool _handOffToMiniPlayer() {
+    if (!_contentGate.allowsLeaving) return false;
+    final store = _videoStore;
+    // Only the IVS (texture) engine can hand its live player to the mini.
+    if (store is! IvsVideoStore) return false;
     // Detach the channel-specific fallback so it can't fire after we pop.
     store.onFatalError = null;
     _handedOff = true;
@@ -918,15 +1236,13 @@ class _VideoChatState extends State<VideoChat>
       displayName: widget.userName,
       liveProgress: _liveProgress,
     );
-    Navigator.of(context).pop();
+    return true;
   }
 
   void _resetDragState() {
-    setState(() {
-      _isPipDragging = false;
-      _pipDragDistance = 0;
-      _isInPipTriggerZone = false;
-    });
+    _isPipDragging = false;
+    _pipDragDistance = 0;
+    _isInPipTriggerZone = false;
   }
 
   void _animateSpringBack() {
@@ -949,14 +1265,7 @@ class _VideoChatState extends State<VideoChat>
 
       _isImmersiveSystemUiEnabled = immersive;
 
-      if (immersive) {
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      } else {
-        SystemChrome.setEnabledSystemUIMode(
-          SystemUiMode.manual,
-          overlays: SystemUiOverlay.values,
-        );
-      }
+      setImmersiveSystemUi(immersive);
     });
   }
 
@@ -970,7 +1279,7 @@ class _VideoChatState extends State<VideoChat>
         : child;
 
     return AnimatedBuilder(
-      animation: _animationController,
+      animation: _pipDrag,
       child: wrappedChild,
       builder: (context, animatedChild) {
         final currentDragDistance = _isPipDragging
@@ -1027,14 +1336,119 @@ class _VideoChatState extends State<VideoChat>
     );
   }
 
+  StreamSubscription<void>? _entitlementChanges;
+
+  StreamSubscription<ShoutoutNotice>? _shoutouts;
+
+  StreamSubscription<StreamPush>? _streamPushes;
+
+  StreamSubscription<CreatorGoal>? _goalsReached;
+  StreamSubscription<WatchStreakChange>? _streakChanges;
+
+  StreamSubscription<DropCampaign>? _communityDrops;
+  StreamSubscription<CommunityMoment>? _communityMoments;
+  StreamSubscription<PrivateCallout>? _privateCallouts;
+  StreamSubscription<PredictionWin>? _predictionWins;
+
+  void _showPrivateCallout(PrivateCallout callout) {
+    final l = L10n.current;
+    final url = callout.actionUrl;
+    _primaryChatStore?.addLocalNotice(
+      l.privateCalloutLine(body: callout.body),
+      actionLabel: url == null
+          ? null
+          : callout.actionLabel ?? l.privateCalloutOpen,
+      onAction: url == null
+          ? null
+          : () => LinkRouter.open(
+              url.toString(),
+              launchExternal: false,
+              confirm: true,
+            ),
+    );
+  }
+
+  void _showPredictionWin(PredictionWin win) {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(context.l10n.predictionWon(count: win.points))),
+    );
+  }
+
+  void _showWatchStreakChange(WatchStreakChange change) {
+    if (!mounted) return;
+    final text = watchStreakChangeText(
+      change,
+      streak: _eventsStore.watchStreak,
+      l: context.l10n,
+    );
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  void _showGoalReached(CreatorGoal goal) {
+    if (!mounted) return;
+    final presentation = goalReachedPresentation(
+      routeCurrent: _route?.isCurrent ?? false,
+      resumed:
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      pip: _videoStore.isInPipMode,
+      fullScreen: context.isLandscape,
+      typing: _chatStore.textFieldFocusNode.hasFocus,
+    );
+    switch (presentation) {
+      case GoalReachedPresentation.none:
+        return;
+      case GoalReachedPresentation.notice:
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(context.l10n.goalReachedTitle),
+            action: SnackBarAction(
+              label: context.l10n.goalReachedDetails,
+              onPressed: () => unawaited(showCreatorGoalDetails(context, goal)),
+            ),
+          ),
+        );
+      case GoalReachedPresentation.dialog:
+        unawaited(showCreatorGoalDetails(context, goal));
+    }
+  }
+
+  void _applyStreamPush(StreamPush push) {
+    if (_videoStore case final StreamPushTarget target) {
+      target.applyStreamPush(push);
+    }
+  }
+
+  void _showShoutout(ShoutoutNotice shoutout) {
+    for (final tab in _chatTabsStore.tabs) {
+      final chat = tab.chatStore;
+      if (chat != null && chat.channelId == widget.userId) {
+        chat.addShoutout(shoutout);
+      }
+    }
+  }
+
+  void _refreshEmotesOfEveryTab() {
+    for (final tab in _chatTabsStore.tabs) {
+      tab.chatStore?.scheduleEmoteRefresh();
+    }
+  }
+
   /// Convenience getter for the currently active chat store.
   ChatStore get _chatStore => _chatTabsStore.activeChatStore;
+
+  void _cancelVideoTapOnPinch() {
+    if (_pinching.value) _videoTaps.cancel();
+  }
 
   /// Cycles the landscape chat display the way the Twitch app does on a
   /// double-tap of the video: chat overlay → side column → hidden → overlay.
   void _cycleLandscapeChatMode() {
     HapticFeedback.lightImpact();
     _chatCycle.next();
+    announce(context, _chatCycle.current.label(context.l10n));
   }
 
   @override
@@ -1046,6 +1460,7 @@ class _VideoChatState extends State<VideoChat>
 
   @override
   Widget build(BuildContext context) {
+    _landscape = context.isLandscape;
     final settingsStore = _chatTabsStore.settingsStore;
 
     final store = _videoStore;
@@ -1067,15 +1482,18 @@ class _VideoChatState extends State<VideoChat>
 
     final gestures = GestureDetector(
       onLongPress: _videoStore.handleToggleOverlay,
-      onDoubleTap: context.isLandscape ? _cycleLandscapeChatMode : null,
-      onTap: () {
+      onTapUp: (details) {
         // The end of a pinch is not a tap.
         if (_pinching.value) return;
         if (_chatStore.assetsStore.showEmoteMenu) {
+          _videoTaps.cancel();
           _chatStore.assetsStore.showEmoteMenu = false;
         } else {
           if (_chatStore.textFieldFocusNode.hasFocus) {
+            _videoTaps.cancel();
             _chatStore.unfocusInput();
+          } else if (context.isLandscape) {
+            _videoTaps.tap(details.globalPosition);
           } else {
             _videoStore.handleVideoTap();
           }
@@ -1088,20 +1506,27 @@ class _VideoChatState extends State<VideoChat>
             chatStore: _chatStore,
             settingsStore: settingsStore,
             onLongPressStats: _eventsStore.playPreviewCelebration,
+            latestBroadcast: _latestBroadcast,
+            onOpenFollowedChannels: _hasFollowedDrawer
+                ? () => _scaffoldKey.currentState?.openDrawer()
+                : null,
           );
 
           if (_videoStore.paused || _videoStore.streamInfo == null) {
             return videoOverlay;
           }
 
+          final visible = _videoStore.overlayVisible;
           return AnimatedOpacity(
-            opacity: _videoStore.overlayVisible ? 1.0 : 0.0,
+            opacity: visible ? 1.0 : 0.0,
             curve: Curves.ease,
             duration: const Duration(milliseconds: 200),
             child: ColoredBox(
               color: Colors.transparent,
-              child: IgnorePointer(
-                ignoring: !_videoStore.overlayVisible,
+              child: ValueListenableBuilder(
+                valueListenable: _videoTaps.open,
+                builder: (context, tapOpen, child) =>
+                    IgnorePointer(ignoring: !visible || tapOpen, child: child),
                 child: videoOverlay,
               ),
             ),
@@ -1182,13 +1607,17 @@ class _VideoChatState extends State<VideoChat>
       },
     );
 
-    Widget gated(Widget child) => ContentWarningGate(
-      key: _contentGateKey,
-      userId: widget.userId,
-      displayName: widget.userName,
-      onStateChanged: _onContentGate,
-      onAccepted: _onContentAccepted,
-      child: child,
+    Widget gated(Widget child) => Observer(
+      builder: (_) => ContentWarningGate(
+        key: _contentGateKey,
+        userId: widget.userId,
+        displayName: widget.userName,
+        onStateChanged: _onContentGate,
+        onAccepted: _onContentAccepted,
+        liveLabels: _eventsStore.contentLabels,
+        paidPromotion: _eventsStore.paidPromotion,
+        child: child,
+      ),
     );
 
     final video = gated(
@@ -1216,6 +1645,16 @@ class _VideoChatState extends State<VideoChat>
                   inPip: _videoStore.isInPipMode,
                 ),
               ),
+              if (_freePreview case final preview?
+                  when !_videoStore.isInPipMode)
+                Positioned.fill(
+                  child: FreePreviewLayer(
+                    controller: preview,
+                    name: getReadableName(widget.userName, widget.userLogin),
+                    login: widget.userLogin,
+                    onUseWebPlayer: () => _useWebPlayer?.call(),
+                  ),
+                ),
             ],
           );
         },
@@ -1239,15 +1678,18 @@ class _VideoChatState extends State<VideoChat>
                     : null,
               ),
             ),
-            ChannelChatTopOverlay(
-              hypeTrain: _hypeTrainStore,
-              highlights: _highlightsStore,
-              onWatchRaid: _departToRaid,
-              pinnedMessage: _pinnedMessage,
-              settingsStore: settingsStore,
-              chatTabsStore: _chatTabsStore,
-              chatInputFocus: _chatStore.textFieldFocusNode,
-              bottomBarHeight: _chatStore.bottomBarHeight,
+            Observer(
+              builder: (_) => ChannelChatTopOverlay(
+                hypeTrain: _hypeTrainStore,
+                highlights: _highlightsStore,
+                onWatchRaid: _departToRaid,
+                pinnedMessage: _pinnedMessage,
+                settingsStore: settingsStore,
+                chatTabsStore: _chatTabsStore,
+                chatInputFocus: _chatStore.textFieldFocusNode,
+                bottomBarHeight: _chatStore.bottomBarHeight,
+                goals: () => _eventsStore.goals,
+              ),
             ),
             Observer(
               builder: (_) => AnimatedSwitcher(
@@ -1326,12 +1768,18 @@ class _VideoChatState extends State<VideoChat>
             ],
             flexibleSpace: BlurredContainer(
               gradientDirection: GradientDirection.up,
+              onlyWhenSettled: true,
               child: const SizedBox.expand(),
             ),
           );
         }
 
         return Scaffold(
+          key: _scaffoldKey,
+          drawer: _hasFollowedDrawer
+              ? FollowedChannelsDrawer(currentLogin: widget.userLogin)
+              : null,
+          drawerEnableOpenDragGesture: false,
           extendBody: true,
           extendBodyBehindAppBar: true,
           appBar: chatOnlyBlurredAppBar,
@@ -1358,23 +1806,49 @@ class _VideoChatState extends State<VideoChat>
                   child: chat,
                 );
 
-                final overlayChat = Visibility(
-                  visible: settingsStore.fullScreenChatOverlay,
-                  maintainState: true,
-                  child: OverlayChatScope(
-                    child: Theme(
-                      data: OnsetThemes(
-                        colorSchemeSeed: Color(settingsStore.accentColor),
-                      ).dark,
-                      child: DefaultTextStyle(
-                        style: context.defaultTextStyle.copyWith(
-                          color: context.onsetColors.overlayOnSurface,
+                Widget? overlayChat;
+                if (settingsStore.showVideo && settingsStore.fullScreen) {
+                  final width = _chatStore.expandChat
+                      ? context.screenWidth / 2
+                      : context.screenWidth * settingsStore.chatWidth;
+                  final placement = OverlayChatPlacement.clamped(
+                    top: settingsStore.overlayChatTop,
+                    height: settingsStore.overlayChatHeight,
+                  );
+                  final leftSide = settingsStore.landscapeChatLeftSide;
+                  overlayChat = Visibility(
+                    visible: settingsStore.fullScreenChatOverlay,
+                    maintainState: true,
+                    child: OverlayChatScope(
+                      child: Theme(
+                        data: OnsetThemes(
+                          colorSchemeSeed: Color(settingsStore.accentColor),
+                        ).dark,
+                        child: DefaultTextStyle(
+                          style: context.defaultTextStyle.copyWith(
+                            color: context.onsetColors.overlayOnSurface,
+                          ),
+                          child: Observer(
+                            builder: (_) => OverlayChatFrame(
+                              width: width,
+                              placement: placement,
+                              showHandles: _videoStore.overlayVisible,
+                              leftSide: leftSide,
+                              onPlacementChanged: (placement) {
+                                settingsStore
+                                  ..overlayChatTop = placement.top
+                                  ..overlayChatHeight = placement.height;
+                              },
+                              onLeftSideChanged: (left) =>
+                                  settingsStore.landscapeChatLeftSide = left,
+                              child: landscapeChat,
+                            ),
+                          ),
                         ),
-                        child: landscapeChat,
                       ),
                     ),
-                  ),
-                );
+                  );
+                }
 
                 return ColoredBox(
                   color: settingsStore.showVideo
@@ -1394,6 +1868,13 @@ class _VideoChatState extends State<VideoChat>
                                         builder: (context, constraints) {
                                           final totalWidth =
                                               constraints.maxWidth;
+                                          final placement =
+                                              OverlayChatPlacement.clamped(
+                                                top: settingsStore
+                                                    .overlayChatTop,
+                                                height: settingsStore
+                                                    .overlayChatHeight,
+                                              );
                                           final chatWidth =
                                               _chatStore.expandChat
                                               ? 0.5
@@ -1435,7 +1916,7 @@ class _VideoChatState extends State<VideoChat>
                                                     settingsStore
                                                         .landscapeChatLeftSide
                                                     ? [
-                                                        overlayChat,
+                                                        overlayChat!,
                                                         Expanded(
                                                           child: Stack(
                                                             fit:
@@ -1458,14 +1939,18 @@ class _VideoChatState extends State<VideoChat>
                                                             ],
                                                           ),
                                                         ),
-                                                        overlayChat,
+                                                        overlayChat!,
                                                       ],
                                               ),
                                               if (settingsStore
                                                   .fullScreenChatOverlay)
                                                 Positioned(
-                                                  top: 0,
-                                                  bottom: 0,
+                                                  top:
+                                                      constraints.maxHeight *
+                                                      placement.top,
+                                                  height:
+                                                      constraints.maxHeight *
+                                                      placement.height,
                                                   left:
                                                       settingsStore
                                                           .landscapeChatLeftSide
@@ -1634,6 +2119,7 @@ class _VideoChatState extends State<VideoChat>
               // Read here, not in the LayoutBuilder below: the Observer only
               // tracks what its own build reads.
               final videoScale = settingsStore.portraitVideoScale;
+              final chatHeight = settingsStore.portraitChatHeight;
               // What the SafeArea below takes at the top: inside it the
               // padding reads 0, and the video starts under it.
               final safeTop = MediaQuery.paddingOf(context).top;
@@ -1647,7 +2133,13 @@ class _VideoChatState extends State<VideoChat>
                   builder: (context, dragScale, _) => LayoutBuilder(
                     builder: (context, constraints) {
                       final width = constraints.maxWidth;
-                      final scale = dragScale ?? videoScale;
+                      final scale =
+                          dragScale ??
+                          portraitScaleFor(
+                            chatHeight,
+                            customScale: videoScale,
+                            width: width,
+                          );
                       final videoHeight = portraitVideoHeight(width, scale);
                       final large = context.isLargeScreen;
                       // On a phone, sheets start under the video so the
@@ -1672,7 +2164,10 @@ class _VideoChatState extends State<VideoChat>
                                     onChanged: (scale) =>
                                         _portraitDragScale.value = scale,
                                     onChangeEnd: (scale) {
-                                      settingsStore.portraitVideoScale = scale;
+                                      settingsStore
+                                        ..portraitVideoScale = scale
+                                        ..portraitChatHeight =
+                                            portraitChatHeightAfterDrag(scale);
                                       _portraitDragScale.value = null;
                                     },
                                   ),
@@ -1742,6 +2237,13 @@ class _VideoChatState extends State<VideoChat>
       ),
     );
 
+    final routedVideoChat = Builder(
+      builder: (context) {
+        _route = ModalRoute.of(context);
+        return celebratedVideoChat;
+      },
+    );
+
     // If on Android, use PiPSwitcher to enable PiP functionality.
     if (Platform.isAndroid) {
       return PipWidget(
@@ -1761,15 +2263,17 @@ class _VideoChatState extends State<VideoChat>
           if (store is IvsVideoStore) store.onPipExited();
         },
         pipChild: player,
-        child: celebratedVideoChat,
+        child: routedVideoChat,
       );
     }
 
-    return celebratedVideoChat;
+    return routedVideoChat;
   }
 
   @override
   void dispose() {
+    _videoTaps.dispose();
+    _restoreVideoAfterChatOnlyStart();
     // Remove observer for app lifecycle events
     WidgetsBinding.instance.removeObserver(this);
 
@@ -1781,12 +2285,14 @@ class _VideoChatState extends State<VideoChat>
 
     // Always: the mini window shows no hype train or highlights, and
     // restoring the channel builds new stores (which refetch).
+    _streamEndReaction?.call();
     _hypeTrainSettingReaction?.call();
     _hypeTrainStore?.dispose();
     _highlightsSettingReaction?.call();
     _giftBombFeed?.call();
     _incomingRaidFeed?.call();
     _raidCancelFeed?.call();
+    unawaited(_newPins?.cancel());
     _highlightsStore?.dispose();
     _subtleCelebrations?.call();
     _departure.dispose();
@@ -1794,8 +2300,19 @@ class _VideoChatState extends State<VideoChat>
     // Always disposed, even on hand-off to the mini window: the mini player
     // shows no hype train or celebration, and leaving the socket open would
     // keep a channel's events flowing after leaving it.
+    unawaited(_entitlementChanges?.cancel());
+    unawaited(_shoutouts?.cancel());
+    unawaited(_streamPushes?.cancel());
+    unawaited(_goalsReached?.cancel());
+    unawaited(_streakChanges?.cancel());
+    unawaited(_communityDrops?.cancel());
+    unawaited(_communityMoments?.cancel());
+    unawaited(_privateCallouts?.cancel());
+    unawaited(_predictionWins?.cancel());
     _eventsStore.dispose();
     _viewerReaction?.call();
+    _followPrompts.dispose();
+    _freePreview?.dispose();
     _infoStore.dispose();
 
     // Skip disposal when handed to the mini window — the player and the live
@@ -1806,6 +2323,7 @@ class _VideoChatState extends State<VideoChat>
     }
 
     _animationController.dispose();
+    _pipDrag.dispose();
     _pinching.dispose();
     _chatCycle.dispose();
     _portraitDragScale.dispose();

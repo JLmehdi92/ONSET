@@ -103,13 +103,30 @@ void main() {
     final store = build(ListType.top);
     await settle();
     await store.getStreams();
-    expect(store.allStreams.map((s) => s.userId), ['all', 'all']);
+    verify(() => api.getTopStreams(cursor: 'next')).called(1);
+    expect(store.allStreams.map((s) => s.userId), ['all']);
 
     settings.streamLanguage = 'de';
     await settle();
 
     verify(() => api.getTopStreams(language: 'de')).called(1);
     expect(store.allStreams.map((s) => s.userId), ['de']);
+    store.dispose();
+  });
+
+  test('a stream a later page repeats is listed once', () async {
+    when(
+      () => api.getTopStreams(
+        cursor: 'next',
+        language: any(named: 'language'),
+      ),
+    ).thenAnswer((_) async => StreamsTwitch([stream('all'), stream('b')], {}));
+    final store = build(ListType.top);
+    await settle();
+    await store.getStreams();
+
+    expect(store.allStreams.map((s) => s.userId), ['all', 'b']);
+    expect(store.hasMore, isFalse);
     store.dispose();
   });
 
@@ -145,6 +162,26 @@ void main() {
     await settle();
     verify(() => api.getStreamsUnderCategory(gameId: '33')).called(1);
     store.dispose();
+  });
+
+  test('only the header store asks for the category', () async {
+    final list = build(ListType.category, categoryId: '33');
+    await settle();
+    verifyNever(() => api.getCategory(gameId: any(named: 'gameId')));
+
+    final header = ListStore(
+      authStore: auth,
+      settingsStore: settings,
+      twitchApi: api,
+      listType: ListType.category,
+      categoryId: '33',
+      loadStreams: false,
+    );
+    await settle();
+    verify(() => api.getCategory(gameId: '33')).called(1);
+    expect(header.categoryDetails?.name, 'Game');
+    list.dispose();
+    header.dispose();
   });
 
   test('the followed list ignores the language', () async {
@@ -200,4 +237,110 @@ void main() {
     expect(store.isLoading, isFalse);
     store.dispose();
   });
+
+  group('per-list filters', () {
+    StreamTwitch tagged(String id, List<String> tags, {String language = ''}) =>
+        StreamTwitch(
+          id,
+          'l$id',
+          'N$id',
+          '1',
+          'Game',
+          'Title',
+          10,
+          '',
+          '',
+          tags: tags,
+          language: language,
+        );
+
+    test('a list language overrides the setting for that list only', () async {
+      settings.streamLanguage = 'fr';
+      final store = build(ListType.top);
+      final other = build(ListType.top);
+      await settle();
+
+      store.languageFilter = 'de';
+      await settle();
+      verify(() => api.getTopStreams(language: 'de')).called(1);
+      expect(store.allStreams.single.userId, 'de');
+      expect(other.allStreams.single.userId, 'fr');
+      expect(store.isFiltered, isTrue);
+
+      store.clearFilters();
+      await settle();
+      expect(store.allStreams.single.userId, 'fr');
+      expect(store.isFiltered, isFalse);
+      store.dispose();
+      other.dispose();
+    });
+
+    test(
+      'tags rank by use, filter the list, and stay listed when picked',
+      () async {
+        when(
+          () => api.getTopStreams(
+            cursor: any(named: 'cursor'),
+            language: any(named: 'language'),
+          ),
+        ).thenAnswer(
+          (_) async => StreamsTwitch([
+            tagged('1', ['English', 'Chill']),
+            tagged('2', ['english']),
+            tagged('3', ['Speedrun']),
+          ], const {}),
+        );
+        final store = build(ListType.top);
+        await settle();
+
+        expect(store.topTags, ['English', 'Chill', 'Speedrun']);
+        store.tagFilter = 'Speedrun';
+        expect(store.streams.map((s) => s.userId), ['3']);
+        expect(store.topTags.first, 'Speedrun');
+        store.tagFilter = 'ENGLISH';
+        expect(store.streams.map((s) => s.userId), ['1', '2']);
+        store.dispose();
+      },
+    );
+
+    test('Following filters its language on the device', () async {
+      when(
+        () => api.getFollowedStreams(
+          id: any(named: 'id'),
+          cursor: any(named: 'cursor'),
+        ),
+      ).thenAnswer(
+        (_) async => StreamsTwitch([
+          tagged('1', [], language: 'fr'),
+          tagged('2', [], language: 'en'),
+          tagged('3', [], language: 'xx'),
+        ], const {}),
+      );
+      final store = build(ListType.followed);
+      await settle();
+
+      store.languageFilter = 'fr';
+      expect(store.streams.map((s) => s.userId), ['1']);
+      store.languageFilter = 'other';
+      expect(store.streams.map((s) => s.userId), ['3']);
+      store.languageFilter = '';
+      expect(store.streams, hasLength(3));
+      verifyNever(() => api.getTopStreams(language: any(named: 'language')));
+      store.dispose();
+    });
+  });
+
+  test(
+    'a channel hidden from Browse is left out of Top, not Following',
+    () async {
+      settings.hiddenChannelIds = ['all', 'f'];
+      final top = build(ListType.top);
+      final followed = build(ListType.followed);
+      await settle();
+      expect(top.streams, isEmpty);
+      expect(followed.streams.map((s) => s.userId), ['f']);
+      top.dispose();
+      followed.dispose();
+    },
+  );
 }

@@ -4,8 +4,10 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onset/apis/base_api_client.dart';
+import 'package:onset/constants.dart';
 import 'package:onset/models/hls_variant.dart';
 import 'package:onset/models/playback_access_token.dart';
+import 'package:onset/models/quality_ladder.dart';
 import 'package:onset/services/playback_token_cache.dart';
 
 /// Fetches the raw Twitch HLS playlist for a channel so it can be played by a
@@ -16,11 +18,9 @@ import 'package:onset/services/playback_token_cache.dart';
 ///
 /// It does not go through the Twitch web embed; the caller is expected to
 /// fall back to the WebView engine if this throws.
-class TwitchStreamService extends BaseApiClient {
-  /// Public web client-id used by twitch.tv itself (not a secret).
-  static const _gqlClientId = 'kimne78kx3ncx6brgo4mv6wki5h1ko';
+typedef UsherRefusal = ({PlaybackRefusal? refusal, String? reason});
 
-  static const _gqlUrl = 'https://gql.twitch.tv/gql';
+class TwitchStreamService extends BaseApiClient {
   static const _usherBase = 'https://usher.ttvnw.net/api/channel/hls';
 
   /// The full GQL document for the access token, asking why a stream would
@@ -61,6 +61,8 @@ class TwitchStreamService extends BaseApiClient {
 
   /// The refusal of each channel's last token (absent when it plays).
   final _refusals = <String, PlaybackRefusal>{};
+
+  final _previewEnds = <String, DateTime>{};
 
   TwitchStreamService(Dio dio, {PlaybackTokenCache? tokenCache})
     : _http = dio,
@@ -175,10 +177,63 @@ class TwitchStreamService extends BaseApiClient {
   /// token; null when it plays (or no token was fetched yet).
   PlaybackRefusal? refusalFor(String userLogin) => _refusals[userLogin];
 
+  DateTime? freePreviewEndFor(String userLogin) => _previewEnds[userLogin];
+
+  static const _streamRestrictionQuery =
+      'query StreamRestriction(\$login: String!) { user(login: \$login) { '
+      'stream { id restrictionType restrictionOptions } } }';
+
+  Future<SubscriberTier?> streamRestrictionTier(String userLogin) async {
+    try {
+      final data = await post<JsonMap>(
+        kTwitchGqlUrl,
+        headers: {'Client-ID': kTwitchWebClientId},
+        data: {
+          'operationName': 'StreamRestriction',
+          'query': _streamRestrictionQuery,
+          'variables': {'login': userLogin},
+        },
+      );
+      return switch (data) {
+        {
+          'data': {
+            'user': {'stream': {'restrictionOptions': final List options}},
+          },
+        } =>
+          SubscriberTier.fromRestrictionOptions(options),
+        _ => null,
+      };
+    } catch (e) {
+      debugPrint('Stream restriction unavailable: $e');
+      return null;
+    }
+  }
+
+  Future<QualityLadder?> qualityLadder(String url) async {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host != Uri.parse(_usherBase).host) return null;
+    try {
+      final withUnavailable = uri.replace(
+        queryParameters: {
+          ...uri.queryParameters,
+          'include_unavailable': 'true',
+        },
+      );
+      final response = await _http.get<Object?>(withUnavailable.toString());
+      final playlist = response.data;
+      return playlist is String ? QualityLadder.parse(playlist) : null;
+    } on DioException {
+      return null;
+    }
+  }
+
   /// The reason usher gives when it refuses a playlist URL (from
   /// [getUsherUrl]), such as a region or proxy block; null when the
   /// playlist plays or the answer is unreadable.
-  Future<String?> usherRefusal(String url) async {
+  Future<String?> usherRefusal(String url) async =>
+      (await usherRefusalDetails(url))?.reason;
+
+  Future<UsherRefusal?> usherRefusalDetails(String url) async {
     final uri = Uri.tryParse(url);
     if (uri == null || uri.host != Uri.parse(_usherBase).host) return null;
     try {
@@ -195,11 +250,13 @@ class TwitchStreamService extends BaseApiClient {
       if (body is! List || body.isEmpty) return null;
       final first = body.first;
       if (first is! Map) return null;
-      final error = first['error'];
-      if (error is! String) return null;
-      final reason = error.replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (reason.isEmpty) return null;
-      return reason.length > 200 ? '${reason.substring(0, 200)}…' : reason;
+      final code = first['error_code'];
+      final refusal = PlaybackRefusal.fromUsherCode(
+        code is String ? code : null,
+      );
+      final reason = _usherReason(first['error']);
+      if (refusal == null && reason == null) return null;
+      return (refusal: refusal, reason: reason);
     } on DioException {
       return null;
     } on FormatException {
@@ -207,9 +264,12 @@ class TwitchStreamService extends BaseApiClient {
     }
   }
 
-  /// Releases the underlying HTTP client. Only call when this service owns the
-  /// Dio (i.e. it was not injected from the shared app client).
-  void close() => _http.close(force: true);
+  static String? _usherReason(Object? error) {
+    if (error is! String) return null;
+    final reason = error.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (reason.isEmpty) return null;
+    return reason.length > 200 ? '${reason.substring(0, 200)}…' : reason;
+  }
 
   /// Asks for [userLogin]'s playback token ahead of the player (a press on
   /// a stream card), so opening the channel finds it cached or on its way.
@@ -333,9 +393,9 @@ class TwitchStreamService extends BaseApiClient {
     String query,
     String? authToken,
   ) => post<JsonMap>(
-    _gqlUrl,
+    kTwitchGqlUrl,
     headers: {
-      'Client-ID': _gqlClientId,
+      'Client-ID': kTwitchWebClientId,
       if (authToken != null) 'Authorization': 'OAuth $authToken',
     },
     data: accessTokenRequest(login, query),
@@ -357,6 +417,11 @@ class TwitchStreamService extends BaseApiClient {
       };
 
   void _remember(String login, PlaybackAccessToken token) {
+    if (token.previewEndsAt case final end?) {
+      _previewEnds[login] = end;
+    } else {
+      _previewEnds.remove(login);
+    }
     final refusal = token.refusal;
     if (refusal == null) {
       _refusals.remove(login);

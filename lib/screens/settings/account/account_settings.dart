@@ -1,28 +1,50 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:onset/apis/twitch_social_service.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/l10n/enum_labels.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/user.dart';
 import 'package:onset/screens/channel/channel.dart';
 import 'package:onset/screens/onboarding/login_webview.dart';
 import 'package:onset/screens/settings/account/blocked_users.dart';
+import 'package:onset/screens/settings/account/edit_profile.dart';
+import 'package:onset/screens/settings/account/gift_settings.dart';
+import 'package:onset/screens/settings/account/twitch_tv_connect_sheet.dart';
+import 'package:onset/screens/settings/account/whisper_privacy_settings.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
+import 'package:onset/screens/settings/stores/twitch_tv_session_store.dart';
 import 'package:onset/screens/settings/widgets/settings_glyph.dart';
 import 'package:onset/screens/settings/widgets/settings_kit.dart';
 import 'package:onset/screens/settings/widgets/settings_page.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/widgets/onset_cached_network_image.dart';
 import 'package:onset/widgets/twitch_web_page.dart';
+import 'package:provider/provider.dart';
 
 /// Account settings only twitch.tv can change: password, email, phone,
 /// two-factor and verification; linked accounts. Named in
 /// lib/l10n/enum_labels.dart.
+const twitchHelpUrl = 'https://link.twitch.tv/help';
+
 enum TwitchAccountPage {
+  profile(SettingsGlyphKind.user, '/settings/profile'),
   security(SettingsGlyphKind.shield, '/settings/security'),
-  connections(SettingsGlyphKind.link, '/settings/connections');
+  notifications(SettingsGlyphKind.bell, '/settings/notifications'),
+  connections(SettingsGlyphKind.link, '/settings/connections'),
+  familyCenter(SettingsGlyphKind.lock, '/settings/family-center'),
+  subscriptions(SettingsGlyphKind.sparkle, '/subscriptions'),
+  drops(SettingsGlyphKind.dice, '/drops/inventory'),
+  turbo(SettingsGlyphKind.play, '/turbo'),
+  prime(SettingsGlyphKind.sparkle, '/prime'),
+  recap(SettingsGlyphKind.calendar, '/annual-recap'),
+  signup(SettingsGlyphKind.user, '/signup'),
+  deleteAccount(SettingsGlyphKind.trash, '/user/delete-account');
 
   const TwitchAccountPage(this.glyph, this.path);
+
+  static const profileTab = [security, connections];
 
   final SettingsGlyphKind glyph;
 
@@ -107,6 +129,13 @@ class AccountSettings extends StatelessWidget {
                   onTap: () => openMyChannel(context, authStore),
                 ),
                 SettingsRow(
+                  key: const ValueKey('settings-edit-profile'),
+                  glyph: SettingsGlyphKind.notes,
+                  title: l.editProfileTitle,
+                  end: SettingsRowEnd.chevron,
+                  onTap: () => openEditProfile(context, authStore),
+                ),
+                SettingsRow(
                   glyph: SettingsGlyphKind.ban,
                   title: l.settingsPageBlocked,
                   value: '${authStore.user.blockedUsers.length}',
@@ -115,6 +144,28 @@ class AccountSettings extends StatelessWidget {
                 ),
               ],
             ),
+            if (context.read<TwitchTvSessionStore?>() case final tvSession?)
+              TwitchTvSessionGroup(store: tvSession),
+            if (context.read<TwitchViewerActionsService?>() case final service?)
+              GiftSettingsGroup(
+                load: () => service.giftSettings(
+                  authToken: authStore.twitchWebToken ?? '',
+                ),
+                save: (settings) => service.updateGiftSettings(
+                  settings: settings,
+                  authToken: authStore.twitchWebToken ?? '',
+                ),
+              ),
+            if (context.read<TwitchSocialService?>() case final social?)
+              WhisperPrivacyGroup(
+                load: () => social.whisperPrivacy(
+                  authToken: authStore.twitchWebToken ?? '',
+                ),
+                save: (block) => social.setBlockStrangers(
+                  block: block,
+                  authToken: authStore.twitchWebToken ?? '',
+                ),
+              ),
             SettingsGroup(
               title: l.settingsOnTwitch,
               children: [

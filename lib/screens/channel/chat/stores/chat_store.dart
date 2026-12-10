@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
@@ -9,6 +10,8 @@ import 'package:mobx/mobx.dart';
 import 'package:onset/apis/base_api_client.dart';
 import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/apis/twitch_chat_history_service.dart';
+import 'package:onset/apis/twitch_mod_api.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/badges.dart';
 import 'package:onset/models/chat_history.dart';
@@ -16,18 +19,24 @@ import 'package:onset/models/emotes.dart';
 import 'package:onset/models/events.dart';
 import 'package:onset/models/irc.dart';
 import 'package:onset/models/raid_arrival.dart';
+import 'package:onset/models/third_party_events.dart';
+import 'package:onset/models/user.dart';
 import 'package:onset/models/user_notice.dart';
 import 'package:onset/screens/channel/chat/chat_commands.dart';
 import 'package:onset/screens/channel/chat/chat_delay_queue.dart';
 import 'package:onset/screens/channel/chat/chat_history.dart' as history;
 import 'package:onset/screens/channel/chat/chat_restrictions.dart';
 import 'package:onset/screens/channel/chat/details/stores/chat_details_store.dart';
+import 'package:onset/screens/channel/chat/emote_entitlements.dart';
 import 'package:onset/screens/channel/chat/gift_bomb_tracker.dart';
 import 'package:onset/screens/channel/chat/held_messages.dart';
 import 'package:onset/screens/channel/chat/incoming_raid.dart';
+import 'package:onset/screens/channel/chat/mod_tools/mod_events.dart';
+import 'package:onset/screens/channel/chat/mod_tools/stores/mod_tools_store.dart';
 import 'package:onset/screens/channel/chat/moderation.dart';
 import 'package:onset/screens/channel/chat/moderation_notice.dart';
 import 'package:onset/screens/channel/chat/muted_words.dart';
+import 'package:onset/screens/channel/chat/server_notice.dart';
 import 'package:onset/screens/channel/chat/stores/chat_assets_store.dart';
 import 'package:onset/screens/channel/chat/stores/chat_rules_store.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_character_counter.dart';
@@ -42,12 +51,18 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 
 part 'chat_store.g.dart';
 
+const emoteRefreshDelay = Duration(seconds: 3);
+
+const sharedChatBannerDuration = Duration(seconds: 15);
+
+typedef ChatUserCardRequest = ({String login, String id, String displayName});
+
 /// The store and view-model for chat-related activities.
 class ChatStore = ChatStoreBase with _$ChatStore;
 
 abstract class ChatStoreBase with Store {
   /// The total maximum amount of messages in chat.
-  static const _messageLimit = 5000;
+  static final _messageLimit = isLowRamDevice() ? 3000 : 5000;
 
   /// The maximum ammount of messages to render when autoscroll is enabled.
   static const _renderMessageLimit = 100;
@@ -59,34 +74,6 @@ abstract class ChatStoreBase with Store {
     'GLOBALUSERSTATE',
     'ROOMSTATE',
     'NOTICE', // Rejection notices need immediate feedback
-  };
-
-  /// NOTICE msg-id values indicating message was rejected (from Twitch IRC docs).
-  /// https://dev.twitch.tv/docs/irc/msg-id/
-  static const _rejectionMsgIds = {
-    // Rate limiting
-    'msg_slowmode',
-    'msg_ratelimit',
-    'msg_duplicate',
-    // User restrictions
-    'msg_banned',
-    'msg_timedout',
-    'msg_channel_blocked',
-    'msg_suspended',
-    // Room mode restrictions
-    'msg_emoteonly',
-    'msg_subsonly',
-    'msg_followersonly',
-    'msg_followersonly_followed',
-    'msg_followersonly_zero',
-    'msg_r9k',
-    // Verification requirements
-    'msg_verified_email',
-    'msg_requires_verified_phone_number',
-    // Moderation
-    'msg_rejected',
-    'msg_rejected_mandatory',
-    'msg_bad_characters',
   };
 
   /// Base height of the bottom bar (input field area).
@@ -125,9 +112,11 @@ abstract class ChatStoreBase with Store {
     return parts.length >= 2 && parts[1] == 'RECONNECT';
   }
 
-  int get _chatDelaySeconds => settings.effectiveChatDelay.toInt();
+  Duration get _chatDelay =>
+      Duration(milliseconds: (settings.effectiveChatDelay * 1000).round());
 
-  bool get _hasActiveChatDelay => settings.showVideo && _chatDelaySeconds > 0;
+  bool get _hasActiveChatDelay =>
+      settings.showVideo && _chatDelay > Duration.zero;
 
   final TwitchApi twitchApi;
 
@@ -137,6 +126,10 @@ abstract class ChatStoreBase with Store {
   /// Twitch's own recent chat, shown on joining like the official app
   /// (null in tests and when not given).
   final TwitchChatHistoryService? chatHistory;
+
+  final TwitchViewerActionsService? viewerActions;
+
+  Future<bool> Function(LeadModCommand command)? confirmLeadModerator;
 
   /// The ids of the history lines shown (and of history gifts folded into
   /// their bomb): the same message arriving live afterwards is not shown,
@@ -161,6 +154,8 @@ abstract class ChatStoreBase with Store {
   /// What a message id may look like in a reply the viewer sends: anything
   /// else could carry its own IRC command into the viewer's connection.
   static final _replyId = RegExp(r'^[A-Za-z0-9-]{1,64}$');
+  static final _secondsLeft = RegExp(r'(\d+) (?:more )?seconds?');
+  static final _meAction = RegExp(r'^[/.]me\s', caseSensitive: false);
 
   /// Listens to the viewer's EventSub topics, to say what moderators
   /// decided about held messages (null in tests and when not given).
@@ -301,12 +296,22 @@ abstract class ChatStoreBase with Store {
   /// Adds a line of ONSET's own to this chat (a celebration said quietly),
   /// held like chat while it is delayed to match the video, so it shows in
   /// step with what it is about.
-  void addLocalNotice(String text) {
+  void addLocalNotice(
+    String text, {
+    String? actionLabel,
+    VoidCallback? onAction,
+  }) {
     if (_shouldDisconnect) return;
     // An action wherever it runs: the delay queue may release it from the
     // socket listener or a reaction.
     void add() => runInAction(
-      () => messageBuffer.add(IRCMessage.createNotice(message: text)),
+      () => messageBuffer.add(
+        IRCMessage.createNotice(
+          message: text,
+          actionLabel: actionLabel,
+          actionCallback: onAction,
+        ),
+      ),
     );
     if (_hasActiveChatDelay) {
       _enqueueDelayedCallback(_pendingChatCallbacks, add);
@@ -322,6 +327,12 @@ abstract class ChatStoreBase with Store {
 
   /// Pending delayed 7TV payloads waiting to be rendered.
   final _pendingSevenTVCallbacks = ChatDelayQueue();
+
+  final _pendingBttvCallbacks = ChatDelayQueue();
+
+  WebSocketChannel? _bttvChannel;
+
+  StreamSubscription? _bttvChannelListener;
 
   /// The set of message IDs that have been revealed by the user (for deleted messages).
   final revealedMessageIds = ObservableSet<String>();
@@ -414,6 +425,47 @@ abstract class ChatStoreBase with Store {
   @readonly
   var _isInSharedChatMode = false;
 
+  @readonly
+  var _showSharedChatBanner = false;
+
+  @readonly
+  var _sharedChatStartedNow = false;
+
+  var _sawUnsharedMessage = false;
+
+  var _sharedChatAnnounced = false;
+
+  Timer? _sharedChatBannerTimer;
+
+  @computed
+  List<UserTwitch> get sharedChatPartners => [
+    if (_isInSharedChatMode)
+      for (final id in assetsStore.sharedChatChannelIds)
+        if (id != channelId) ?assetsStore.channelIdToUserTwitch[id],
+  ];
+
+  @action
+  void dismissSharedChatBanner() {
+    _sharedChatBannerTimer?.cancel();
+    _showSharedChatBanner = false;
+  }
+
+  void _announceSharedChat(IRCMessage message) {
+    if (_sharedChatAnnounced ||
+        message.command != Command.privateMessage ||
+        message.tags['historical'] == '1') {
+      return;
+    }
+    _sharedChatAnnounced = true;
+    _sharedChatStartedNow = _sawUnsharedMessage;
+    _showSharedChatBanner = true;
+    _sharedChatBannerTimer?.cancel();
+    _sharedChatBannerTimer = Timer(
+      sharedChatBannerDuration,
+      () => runInAction(() => _showSharedChatBanner = false),
+    );
+  }
+
   /// Whether we're waiting for server acknowledgment of a sent message.
   @readonly
   var _isWaitingForAck = false;
@@ -440,6 +492,7 @@ abstract class ChatStoreBase with Store {
   var _banned = false;
   DateTime? _timedOutUntil;
   DateTime? _lastSentAt;
+  ChatRestrictionKind? _refusedFor;
   Timer? _restrictionTimer;
 
   /// Adds Twitch's "X has been timed out / banned" line for a targeted
@@ -457,10 +510,70 @@ abstract class ChatStoreBase with Store {
     if (notice != null) buffer.add(notice);
   }
 
+  void _wordServerNotice(IRCMessage notice) {
+    final text = notice.message;
+    if (text == null) return;
+    notice.message = serverNoticeText(
+      notice.tags['msg-id'],
+      text,
+      L10n.current,
+    );
+  }
+
   /// Whether the viewer moderates this chat (the broadcaster does too).
   @computed
   bool get canModerate =>
       _userState.mod || channelName == auth.user.details?.login;
+
+  late final ModToolsStore modTools = ModToolsStore(
+    twitchApi: twitchApi,
+    broadcasterId: channelId,
+    listenEvents: listenEvents,
+    showActionsInChat: () => settings.showModActionsInChat,
+    onChatLine: _addModLine,
+  );
+
+  Stream<ModToolsView> get modToolsRequests => modTools.requests;
+
+  @computed
+  bool get shieldModeActive => canModerate && modTools.shieldActive;
+
+  void _addModLine(String text, {String? actionLabel, VoidCallback? onAction}) {
+    if (_shouldDisconnect) return;
+    runInAction(
+      () => messageBuffer.add(
+        IRCMessage.createNotice(
+          message: text,
+          actionLabel: actionLabel,
+          actionCallback: onAction,
+        ),
+      ),
+    );
+  }
+
+  final _shoutoutIds = <String>{};
+
+  void addShoutout(ShoutoutNotice shoutout) {
+    if (!_shoutoutIds.add(shoutout.id)) return;
+    final l = L10n.current;
+    _addModLine(
+      l.chatShoutoutNotice(name: shoutout.targetName),
+      actionLabel: l.chatShoutoutView,
+      onAction: () => _shoutoutRequests.add(shoutout),
+    );
+  }
+
+  final _shoutoutRequests = StreamController<ShoutoutNotice>.broadcast();
+
+  Stream<ShoutoutNotice> get shoutoutRequests => _shoutoutRequests.stream;
+
+  void _followModTools(String? moderatorId) {
+    if (moderatorId == null) {
+      modTools.stop();
+    } else {
+      unawaited(modTools.start(moderatorId));
+    }
+  }
 
   @action
   void _updateRestriction() {
@@ -474,6 +587,7 @@ abstract class ChatStoreBase with Store {
       banned: _banned,
       timedOutUntil: _timedOutUntil,
       lastSentAt: _lastSentAt,
+      refusedFor: _refusedFor,
     );
     _restriction = restriction;
     final until = restriction?.until;
@@ -521,6 +635,10 @@ abstract class ChatStoreBase with Store {
         );
         done();
       case ModerationCommand():
+        if (command is LeadModCommand &&
+            !(await confirmLeadModerator?.call(command) ?? false)) {
+          return;
+        }
         final outcome = await moderate(command);
         if (outcome?.ok ?? false) done();
       case UnsupportedCommand():
@@ -557,6 +675,12 @@ abstract class ChatStoreBase with Store {
           Telemetry.recordError(e, stack, reason: '/w');
           if (!_shouldDisconnect) say(l.chatWhisperFailed);
         }
+      case UserCardCommand(:final login):
+        await _openUserCard(login, say);
+        if (!_shouldDisconnect) done();
+      case DisconnectCommand():
+        done();
+        _channel?.sink.close(1000);
       case ColorCommand(:final color):
         if (me == null) return say(l.chatLogInToChangeColor);
         final ok = await twitchApi.updateUserChatColor(
@@ -613,6 +737,75 @@ abstract class ChatStoreBase with Store {
     }
   }
 
+  final _userCardRequests = StreamController<ChatUserCardRequest>.broadcast();
+
+  final _chatSettingsRequests = StreamController<void>.broadcast();
+
+  Stream<void> get chatSettingsRequests => _chatSettingsRequests.stream;
+
+  void _calloutAnimatedEmotes(IRCMessage message) {
+    if (message.command != Command.privateMessage ||
+        !settings.animateEmotes ||
+        settings.animatedEmotesCalloutShown) {
+      return;
+    }
+    if (!hasAnimatedEmote(message, assetsStore.emoteToObject)) return;
+    settings.animatedEmotesCalloutShown = true;
+    final l = L10n.current;
+    messageBuffer.add(
+      IRCMessage.createNotice(
+        message: l.chatAnimatedEmotesCallout,
+        actionLabel: l.chatAnimatedEmotesCalloutShow,
+        actionCallback: () => _chatSettingsRequests.add(null),
+      ),
+    );
+  }
+
+  Timer? _emoteRefreshTimer;
+  List<String>? _globalEmoteSets;
+  String? _userStateEmoteSets;
+
+  void scheduleEmoteRefresh() {
+    if (_shouldDisconnect || auth.user.details == null) return;
+    _emoteRefreshTimer?.cancel();
+    _emoteRefreshTimer = Timer(emoteRefreshDelay, () {
+      if (!_shouldDisconnect) unawaited(_loadUserEmotes(_currentEmoteSets));
+    });
+  }
+
+  List<String>? get _currentEmoteSets {
+    final latest = _userStateEmoteSets?.split(',');
+    final global = _globalEmoteSets;
+    if (latest == null) return global;
+    return {...?global, ...latest}.toList();
+  }
+
+  void _noteEmoteSets(IRCMessage userState) {
+    final sets = userState.tags['emote-sets'];
+    if (emoteSetsChanged(_userStateEmoteSets, sets)) scheduleEmoteRefresh();
+    _userStateEmoteSets = sets ?? _userStateEmoteSets;
+  }
+
+  Stream<ChatUserCardRequest> get userCardRequests => _userCardRequests.stream;
+
+  Future<void> _openUserCard(String login, void Function(String) say) async {
+    final l = L10n.current;
+    try {
+      final user = await twitchApi.getUser(userLogin: login);
+      if (_shouldDisconnect) return;
+      _userCardRequests.add((
+        login: user.login,
+        id: user.id,
+        displayName: user.displayName,
+      ));
+    } on NotFoundException {
+      if (!_shouldDisconnect) say(l.chatUserCardNoUser(login: login));
+    } catch (e) {
+      debugPrint('/user $login failed: $e');
+      if (!_shouldDisconnect) say(l.chatUserCardFailed(login: login));
+    }
+  }
+
   /// Every emote the viewer can use (Helix, follower emotes included), or
   /// the emote sets GLOBALUSERSTATE named when Helix will not say.
   Future<void> _loadUserEmotes(List<String>? setIds) async {
@@ -653,15 +846,138 @@ abstract class ChatStoreBase with Store {
         api: twitchApi,
         broadcasterId: channelId,
         moderatorId: me,
+        setLeadModerator: _leadModeratorSetter,
       ).run(command, userId: userId);
       if (_shouldDisconnect) return null;
     }
-    messageBuffer.add(IRCMessage.createNotice(message: outcome.message));
+    if (outcome.ok) _noteModerated(command, userId);
+    final l = L10n.current;
+    final listedRole = command is RoleListCommand && outcome.ok
+        ? command.role
+        : null;
+    messageBuffer.add(
+      IRCMessage.createNotice(
+        message: outcome.message,
+        actionLabel: listedRole == null ? null : l.chatModViewList,
+        actionCallback: listedRole == null
+            ? null
+            : () => modTools.request(
+                listedRole == ChannelRole.moderator
+                    ? ModToolsView.moderators
+                    : ModToolsView.vips,
+              ),
+      ),
+    );
+    return outcome;
+  }
+
+  LeadModeratorSetter? get _leadModeratorSetter {
+    final service = viewerActions;
+    if (service == null) return null;
+    return (userId, {required granted}) => service.setLeadModerator(
+      channelId: channelId,
+      userId: userId,
+      granted: granted,
+      authToken: auth.twitchWebToken ?? '',
+    );
+  }
+
+  bool get canPinMessages =>
+      canModerate &&
+      viewerActions != null &&
+      (auth.twitchWebToken?.isNotEmpty ?? false);
+
+  Future<ViewerActionOutcome?> pinMessage(String messageId) => _sayPinOutcome(
+    (service, token) => service.pinMessage(
+      channelId: channelId,
+      messageId: messageId,
+      authToken: token,
+    ),
+    pinned: true,
+  );
+
+  Future<ViewerActionOutcome?> unpinMessage(String pinId) => _sayPinOutcome(
+    (service, token) => service.unpinMessage(pinId: pinId, authToken: token),
+    pinned: false,
+  );
+
+  Future<ViewerActionOutcome?> _sayPinOutcome(
+    Future<ViewerActionOutcome> Function(
+      TwitchViewerActionsService service,
+      String token,
+    )
+    send, {
+    required bool pinned,
+  }) async {
+    final service = viewerActions;
+    if (service == null) return null;
+    final outcome = await send(service, auth.twitchWebToken ?? '');
+    if (_shouldDisconnect) return null;
+    final l = L10n.current;
+    messageBuffer.add(
+      IRCMessage.createNotice(
+        message: outcome == ViewerActionOutcome.done
+            ? l.chatModPinChanged(state: pinned ? 'pinned' : 'unpinned')
+            : l.viewerActionResult(status: outcome.name),
+      ),
+    );
+    return outcome;
+  }
+
+  void _noteModerated(ModerationCommand command, String? userId) {
+    switch (command) {
+      case ShieldCommand(:final on):
+        modTools.noteShieldMode(on);
+      case SuspicionCommand(:final status, :final on) when userId != null:
+        modTools.noteSuspicion(userId, on ? status : null);
+      default:
+        break;
+    }
+  }
+
+  void _forgetFollowRefusalWhenOpen() {
+    final followersOnly =
+        int.tryParse(chatDetailsStore.roomState.followersOnly) ?? -1;
+    if (_refusedFor == ChatRestrictionKind.followRequired &&
+        followersOnly < 0) {
+      _refusedFor = null;
+    }
+  }
+
+  var _acknowledging = false;
+
+  @action
+  Future<ViewerActionOutcome?> acknowledgeWarning(
+    TwitchViewerActionsService service,
+  ) async {
+    if (_refusedFor != ChatRestrictionKind.warned || _acknowledging) {
+      return null;
+    }
+    final token = auth.twitchWebToken;
+    if (token == null || token.isEmpty) return ViewerActionOutcome.signedOut;
+    _acknowledging = true;
+    final ViewerActionOutcome outcome;
+    try {
+      outcome = await service.acknowledgeWarning(
+        channelId: channelId,
+        authToken: token,
+      );
+    } finally {
+      _acknowledging = false;
+    }
+    if (outcome == ViewerActionOutcome.done &&
+        _refusedFor == ChatRestrictionKind.warned) {
+      runInAction(() {
+        _refusedFor = null;
+        _updateRestriction();
+      });
+    }
     return outcome;
   }
 
   void _resetOwnRestrictions() {
     _banned = false;
+    _refusedFor = null;
     _timedOutUntil = null;
     _lastSentAt = null;
     _updateRestriction();
@@ -669,8 +985,13 @@ abstract class ChatStoreBase with Store {
 
   /// A send refused for a ban, a timeout or slow mode tells how long.
   void _applyRejection(String msgId, String? message) {
+    if (accountRestrictionOf(msgId) case final kind?) {
+      _refusedFor = kind;
+      _updateRestriction();
+      return;
+    }
     final seconds = int.tryParse(
-      RegExp(r'(\d+) (?:more )?seconds?').firstMatch(message ?? '')?[1] ?? '',
+      _secondsLeft.firstMatch(message ?? '')?[1] ?? '',
     );
     final now = DateTime.now();
     switch (msgId) {
@@ -701,12 +1022,21 @@ abstract class ChatStoreBase with Store {
     if (searchTerm.isEmpty) return const [];
 
     return [
+      for (final (name, emote) in _emoteSearchIndex)
+        if (name.contains(searchTerm)) emote,
+    ];
+  }
+
+  @computed
+  List<(String, Emote)> get _emoteSearchIndex => [
+    for (final emote in [
       ...assetsStore.userEmoteToObject.values,
       ...assetsStore.bttvEmotes,
       ...assetsStore.ffzEmotes,
       ...assetsStore.sevenTVEmotes,
-    ].where((emote) => emote.name.toLowerCase().contains(searchTerm)).toList();
-  }
+    ])
+      (emote.name.toLowerCase(), emote),
+  ];
 
   /// Chatters matching the current mention autocomplete search term.
   @computed
@@ -747,8 +1077,9 @@ abstract class ChatStoreBase with Store {
     }
 
     // The ban, timeout or slow-mode line above the input.
-    if (auth.isLoggedIn && (_restriction?.showsBar ?? false)) {
-      height += kRestrictionBarHeight;
+    if (_restriction case final restriction?
+        when auth.isLoggedIn && restriction.showsBar) {
+      height += restriction.barHeight;
     }
 
     return height;
@@ -765,6 +1096,7 @@ abstract class ChatStoreBase with Store {
     required this.displayName,
     this.whispers,
     this.chatHistory,
+    this.viewerActions,
     this.listenEvents,
     this.mentionAlerts,
     this.chatRules,
@@ -793,6 +1125,17 @@ abstract class ChatStoreBase with Store {
 
     reactions.add(
       reaction(
+        (_) => (
+          auth.isLoggedIn && canModerate ? auth.user.details?.id : null,
+          auth.token,
+        ),
+        (session) => _followModTools(session.$1),
+        fireImmediately: true,
+      ),
+    );
+
+    reactions.add(
+      reaction(
         (_) => [
           settings.showTwitchEmotes,
           settings.showTwitchBadges,
@@ -803,9 +1146,8 @@ abstract class ChatStoreBase with Store {
           settings.showFFZBadges,
         ],
         (_) {
-          if (!settings.show7TVEmotes) {
-            _sevenTVChannel?.sink.close(1000);
-          }
+          if (!settings.show7TVEmotes) _closeSevenTvChannel();
+          if (!settings.showBTTVEmotes) _closeBttvChannel();
 
           getAssets().then((_) {
             if (settings.show7TVEmotes) {
@@ -814,10 +1156,30 @@ abstract class ChatStoreBase with Store {
                 listenToSevenTVEmoteSet(emoteSetId: emoteSetId);
               }
             }
+            if (settings.showBTTVEmotes &&
+                assetsStore.bttvChannelId != null &&
+                _bttvChannel == null) {
+              listenToBttvChannel();
+            }
           });
         },
       ),
     );
+
+    assetsStore.onPersonalEmoteSetSeen = _watchPersonalEmoteSet;
+    reactions.add(
+      reaction(
+        (_) => (
+          settings.show7TVBadges,
+          settings.show7TVPaints,
+          settings.show7TVPersonalEmotes,
+          settings.showBTTVPersonalEmotes,
+          settings.showFFZRoomBadges,
+        ),
+        (_) => _configureCosmetics(resubscribe: true),
+      ),
+    );
+    _configureCosmetics(resubscribe: false);
 
     // Start chat delay countdown when toggling video on, cancel when off
     reactions.add(
@@ -843,7 +1205,8 @@ abstract class ChatStoreBase with Store {
         } else if (settings.autoSyncChatDelay &&
             settings.showVideo &&
             chatDelay > 0 &&
-            !_chatDelaySyncCompleted) {
+            !_chatDelaySyncCompleted &&
+            _chatDelayCountdownTimer == null) {
           _startChatDelayCountdown();
         }
       }),
@@ -907,14 +1270,16 @@ abstract class ChatStoreBase with Store {
   /// video latency, which shrinks when the player catches up.
   void _flushDueDelayedCallbacks() {
     final now = clock.now();
-    final delay = Duration(seconds: _chatDelaySeconds);
+    final delay = _chatDelay;
     _pendingChatCallbacks.flushDue(now, delay);
     _pendingSevenTVCallbacks.flushDue(now, delay);
+    _pendingBttvCallbacks.flushDue(now, delay);
   }
 
   void _flushPendingDelayedCallbacks() {
     _pendingChatCallbacks.flushAll();
     _pendingSevenTVCallbacks.flushAll();
+    _pendingBttvCallbacks.flushAll();
   }
 
   /// Handle and process the provided string-representation of the IRC data.
@@ -973,6 +1338,10 @@ abstract class ChatStoreBase with Store {
           continue;
         }
 
+        if (parsedIRCMessage.command == Command.privateMessage) {
+          assetsStore.noteChatter(parsedIRCMessage.tags['user-id']);
+        }
+
         switch (parsedIRCMessage.command) {
           case Command.privateMessage:
           case Command.notice:
@@ -981,19 +1350,23 @@ abstract class ChatStoreBase with Store {
             if (parsedIRCMessage.command == Command.notice &&
                 _isWaitingForAck) {
               final msgId = parsedIRCMessage.tags['msg-id'];
-              if (msgId != null && _rejectionMsgIds.contains(msgId)) {
+              if (msgId != null && isSendRejection(msgId)) {
                 // Message was rejected - clear pending but preserve text field for retry
                 _sendingTimeoutTimer?.cancel();
                 _isWaitingForAck = false;
                 toSend = null;
 
-                // Show notification with Twitch's rejection message
-                if (parsedIRCMessage.message != null) {
+                if (parsedIRCMessage.message case final text?) {
                   HapticFeedback.heavyImpact();
-                  updateNotification(parsedIRCMessage.message!);
+                  updateNotification(
+                    serverNoticeText(msgId, text, L10n.current),
+                  );
                 }
                 _applyRejection(msgId, parsedIRCMessage.message);
               }
+            }
+            if (parsedIRCMessage.command == Command.notice) {
+              _wordServerNotice(parsedIRCMessage);
             }
 
             // Update shared chat mode based on source-room-id tag presence
@@ -1001,6 +1374,11 @@ abstract class ChatStoreBase with Store {
             _isInSharedChatMode = parsedIRCMessage.tags.containsKey(
               'source-room-id',
             );
+            if (_isInSharedChatMode) {
+              _announceSharedChat(parsedIRCMessage);
+            } else if (parsedIRCMessage.command == Command.privateMessage) {
+              _sawUnsharedMessage = true;
+            }
             // On transition into shared chat mode, fetch assets for participants.
             if (!wasShared && _isInSharedChatMode) {
               assetsStore.fetchSharedChatAssets(
@@ -1029,14 +1407,15 @@ abstract class ChatStoreBase with Store {
                 : null;
             if (notice != null) {
               final decision = _trackGiftBomb(parsedIRCMessage, notice);
-              if (decision.banner case final banner?) {
+              final hidden = _hidesGift(notice);
+              if (decision.banner case final banner? when !hidden) {
                 _latestGiftBomb = banner;
               }
               if (IncomingRaid.fromNotice(notice, channelId: channelId)
                   case final raid?) {
                 _latestIncomingRaid = raid;
               }
-              if (!decision.show) continue;
+              if (!decision.show || hidden) continue;
             }
 
             unawaited(
@@ -1052,6 +1431,13 @@ abstract class ChatStoreBase with Store {
             );
 
             messageBuffer.add(parsedIRCMessage);
+            if (changesOwnEmotes(
+              parsedIRCMessage,
+              ownUserId: auth.user.details?.id,
+            )) {
+              scheduleEmoteRefresh();
+            }
+            _calloutAnimatedEmotes(parsedIRCMessage);
             break;
           case Command.clearChat:
             if (_historyPending) _moderationBeforeHistory.add(parsedIRCMessage);
@@ -1061,6 +1447,12 @@ abstract class ChatStoreBase with Store {
               ircMessage: parsedIRCMessage,
             )) {
               _linesMarkedInPlace = true;
+            }
+            if (canModerate) {
+              modTools.noteClearChat(
+                parsedIRCMessage.tags['target-user-id'],
+                int.tryParse(parsedIRCMessage.tags['ban-duration'] ?? ''),
+              );
             }
             if (settings.showModerationNotices) {
               _addModerationNotice(parsedIRCMessage, messageBuffer);
@@ -1085,14 +1477,23 @@ abstract class ChatStoreBase with Store {
             )) {
               _linesMarkedInPlace = true;
             }
+            if (ownDeletedMessageNotice(
+                  parsedIRCMessage,
+                  ownLogin: auth.user.details?.login,
+                )
+                case final notice?) {
+              messageBuffer.add(notice);
+            }
             break;
           case Command.roomState:
             chatDetailsStore.roomState = chatDetailsStore.roomState
                 .fromIRCMessage(parsedIRCMessage);
+            _forgetFollowRefusalWhenOpen();
             _updateRestriction();
             continue;
           case Command.userState:
             _userState = _userState.fromIRCMessage(parsedIRCMessage);
+            _noteEmoteSets(parsedIRCMessage);
 
             // USERSTATE arrival confirms message was sent, even without id tag
             if (toSend != null) {
@@ -1113,12 +1514,14 @@ abstract class ChatStoreBase with Store {
               replyingToMessage = null;
               // Sent: not banned, and slow mode counts from now.
               _banned = false;
+              _refusedFor = null;
               _lastSentAt = DateTime.now();
             }
             _updateRestriction();
             break;
           case Command.globalUserState:
             final setIds = parsedIRCMessage.tags['emote-sets']?.split(',');
+            _globalEmoteSets = setIds;
             unawaited(_loadUserEmotes(setIds));
             continue;
           case Command.none:
@@ -1126,7 +1529,7 @@ abstract class ChatStoreBase with Store {
             continue;
         }
 
-        if (!_autoScroll) {
+        if (!_autoScroll || _inBackground) {
           // While autoscroll is disabled, occasionally move messages from the buffer to the messages to prevent a memory leak.
           if (messageBuffer.length >= _messagesToRemove) {
             _messages.addAll(messageBuffer);
@@ -1165,6 +1568,7 @@ abstract class ChatStoreBase with Store {
           const Duration(milliseconds: 200),
           (timer) => addMessages(),
         );
+        if (_inBackground) _messageBufferTimer!.cancel();
 
         // Set up 7TV real-time listener (assets already fetched in connectToChat)
         if (settings.show7TVEmotes) {
@@ -1172,6 +1576,11 @@ abstract class ChatStoreBase with Store {
           if (emoteSetId != null && !_shouldDisconnect) {
             listenToSevenTVEmoteSet(emoteSetId: emoteSetId);
           }
+        }
+        if (settings.showBTTVEmotes &&
+            assetsStore.bttvChannelId != null &&
+            !_shouldDisconnect) {
+          listenToBttvChannel();
         }
 
         // Transform reconnect message to summary on successful connection
@@ -1269,79 +1678,27 @@ abstract class ChatStoreBase with Store {
 
   @action
   void listenToSevenTVEmoteSet({required String emoteSetId}) {
-    final subscribePayload = SevenTVEvent(
-      op: 35,
-      d: SevenTVEventData(
-        type: 'emote_set.update',
-        condition: {'object_id': emoteSetId},
-      ),
-    );
-
-    _sevenTVChannel?.sink.close(1000);
+    _closeSevenTvChannel();
+    _sevenTvSubscribedSets.clear();
+    final generation = _sevenTvGeneration;
     _sevenTVChannel = _connectSocket(Uri.parse('wss://events.7tv.io/v3'));
+    _sevenTvActiveSetId = emoteSetId;
 
-    void listener(dynamic data) {
-      // debugPrint(data);
-      final decoded = jsonDecode(data);
-
-      final event = SevenTVEvent.fromJson(decoded);
-
-      final body = event.d.body;
-      if (event.d.type != 'emote_set.update' || body == null) return;
-
-      if (body.pushed != null) {
-        final pushedEmote = body.pushed?.first.value;
-
-        if (pushedEmote == null) return;
-
-        final emote = Emote.from7TV(pushedEmote, EmoteType.sevenTVChannel);
-
-        assetsStore.addChannelEmote(emote);
-
-        messageBuffer.add(
-          IRCMessage.createNotice(
-            message: L10n.current.chatSevenTvEmoteAdded(
-              name: getReadableName(
-                body.actor.displayName,
-                body.actor.username,
-              ),
-              emote: emote.name,
-            ),
-          ),
-        );
-      } else if (body.pulled != null) {
-        final pulledEmote = body.pulled?.first.oldValue;
-
-        if (pulledEmote == null) return;
-
-        assetsStore.removeChannelEmote(pulledEmote.name);
-
-        messageBuffer.add(
-          IRCMessage.createNotice(
-            message: L10n.current.chatSevenTvEmoteRemoved(
-              name: getReadableName(
-                body.actor.displayName,
-                body.actor.username,
-              ),
-              emote: pulledEmote.name,
-            ),
-          ),
-        );
-      }
-    }
-
-    // Cancel previous subscription if exists
-    _sevenTVChannelListener?.cancel();
+    _sevenTvHealthyTimer = Timer(
+      thirdPartyHealthyAfter,
+      () => _sevenTvRetries = 0,
+    );
+    _armSevenTvWatchdog();
     _sevenTVChannelListener = _sevenTVChannel?.stream.listen(
       (data) {
+        _armSevenTvWatchdog();
         if (!_hasActiveChatDelay) {
-          // Whatever is still held goes first, so nothing overtakes it.
           _pendingSevenTVCallbacks.flushAll();
-          listener(data);
+          _onSevenTvEvent(data);
         } else {
           _enqueueDelayedCallback(
             _pendingSevenTVCallbacks,
-            () => listener(data),
+            () => _onSevenTvEvent(data),
           );
         }
       },
@@ -1353,12 +1710,337 @@ abstract class ChatStoreBase with Store {
           reason: '7TV WebSocket error',
         );
       },
-      // Held events stay: each is whole and releases on schedule, in order.
-      onDone: () => debugPrint('7TV events done'),
+      onDone: () {
+        if (generation != _sevenTvGeneration || !settings.show7TVEmotes) {
+          return;
+        }
+        _stopSevenTvTimers();
+        _sevenTVChannel = null;
+        _sevenTVChannelListener = null;
+        _sevenTvRetryTimer = Timer(
+          _thirdPartyBackoff(_sevenTvRetries++),
+          () => listenToSevenTVEmoteSet(emoteSetId: emoteSetId),
+        );
+      },
     );
 
-    _sevenTVChannel?.sink.add(jsonEncode(subscribePayload));
+    _subscribeSevenTv('emote_set.update', {'object_id': emoteSetId});
+    _sevenTvSubscribedSets.add(emoteSetId);
+    final sevenTvUserId = assetsStore.sevenTvUserId;
+    if (sevenTvUserId != null) {
+      _subscribeSevenTv('user.update', {'object_id': sevenTvUserId});
+    }
+    if (settings.show7TVBadges ||
+        settings.show7TVPaints ||
+        settings.show7TVPersonalEmotes) {
+      final channelCondition = {
+        'ctx': 'channel',
+        'platform': 'TWITCH',
+        'id': channelId,
+      };
+      for (final type in const [
+        'cosmetic.create',
+        'entitlement.create',
+        'entitlement.delete',
+      ]) {
+        _subscribeSevenTv(type, channelCondition);
+      }
+    }
   }
+
+  static const _maxSevenTvSetSubscriptions = 100;
+
+  static const _maxThirdPartyBackoffSeconds = 60;
+
+  @visibleForTesting
+  math.Random thirdPartyJitter = math.Random();
+
+  var _sevenTvGeneration = 0;
+  var _sevenTvRetries = 0;
+  Timer? _sevenTvRetryTimer;
+  Timer? _sevenTvHealthyTimer;
+  Timer? _sevenTvWatchdog;
+
+  @visibleForTesting
+  static const thirdPartyHealthyAfter = Duration(seconds: 60);
+
+  @visibleForTesting
+  static const sevenTvSilenceLimit = Duration(seconds: 75);
+
+  @visibleForTesting
+  static const ircSilenceLimit = Duration(seconds: 90);
+
+  @visibleForTesting
+  static const ircPongLimit = Duration(seconds: 10);
+
+  Timer? _ircWatchdog;
+
+  static const _ircPing = 'PING :tmi.twitch.tv';
+
+  void _armIrcWatchdog() {
+    _ircWatchdog?.cancel();
+    final channel = _channel;
+    _ircWatchdog = Timer(ircSilenceLimit, () {
+      channel?.sink.add(_ircPing);
+      _ircWatchdog = Timer(ircPongLimit, () => channel?.sink.close(4000));
+    });
+  }
+
+  void _armSevenTvWatchdog() {
+    _sevenTvWatchdog?.cancel();
+    final channel = _sevenTVChannel;
+    _sevenTvWatchdog = Timer(
+      sevenTvSilenceLimit,
+      () => channel?.sink.close(4000),
+    );
+  }
+
+  void _stopSevenTvTimers() {
+    _sevenTvHealthyTimer?.cancel();
+    _sevenTvHealthyTimer = null;
+    _sevenTvWatchdog?.cancel();
+    _sevenTvWatchdog = null;
+  }
+
+  var _bttvGeneration = 0;
+  var _bttvRetries = 0;
+  Timer? _bttvRetryTimer;
+
+  Duration _thirdPartyBackoff(int attempt) {
+    final ceiling = math.min(
+      _maxThirdPartyBackoffSeconds,
+      1 << math.min(attempt, 6),
+    );
+    final factor = 0.5 + thirdPartyJitter.nextDouble() / 2;
+    return Duration(milliseconds: (ceiling * 1000 * factor).round());
+  }
+
+  void _closeSevenTvChannel() {
+    _sevenTvGeneration++;
+    _sevenTvRetryTimer?.cancel();
+    _sevenTvRetryTimer = null;
+    _stopSevenTvTimers();
+    _sevenTVChannelListener?.cancel();
+    _sevenTVChannelListener = null;
+    _sevenTVChannel?.sink.close(1000);
+    _sevenTVChannel = null;
+  }
+
+  final _sevenTvSubscribedSets = <String>{};
+
+  String? _sevenTvActiveSetId;
+
+  void _subscribeSevenTv(String type, Map<String, String> condition) {
+    _sevenTVChannel?.sink.add(
+      jsonEncode(
+        SevenTVEvent(
+          op: 35,
+          d: SevenTVEventData(type: type, condition: condition),
+        ),
+      ),
+    );
+  }
+
+  void _watchPersonalEmoteSet(String setId) {
+    if (_sevenTVChannel == null ||
+        _sevenTvSubscribedSets.length >= _maxSevenTvSetSubscriptions ||
+        !_sevenTvSubscribedSets.add(setId)) {
+      return;
+    }
+    _subscribeSevenTv('emote_set.update', {'object_id': setId});
+  }
+
+  void _onSevenTvEvent(dynamic data) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(data as String);
+    } on FormatException {
+      return;
+    }
+    switch (SevenTvDispatch.parse(decoded)) {
+      case final SevenTvEmoteSetChange change
+          when change.setId == _sevenTvActiveSetId:
+        _applyChannelSevenTvChange(change);
+      case final SevenTvEmoteSetChange change:
+        assetsStore.applyPersonalEmoteSetChange(change);
+      case final SevenTvActiveSetSwitch change:
+        _switchSevenTvSet(change);
+      case final SevenTvCosmeticCreated cosmetic:
+        assetsStore.defineSevenTvCosmetic(cosmetic);
+      case final SevenTvEntitlement entitlement:
+        assetsStore.applySevenTvEntitlement(entitlement);
+      case null:
+        return;
+    }
+  }
+
+  String _sevenTvActorName(SevenTvActor? actor) => actor == null
+      ? L10n.current.chatSevenTvSomeone
+      : getReadableName(actor.displayName, actor.username);
+
+  void _applyChannelSevenTvChange(SevenTvEmoteSetChange change) {
+    final actor = _sevenTvActorName(change.actor);
+    for (final name in change.removed) {
+      assetsStore.removeChannelEmote(name);
+      _announceEmoteChange(
+        L10n.current.chatSevenTvEmoteRemoved(name: actor, emote: name),
+      );
+    }
+    for (final rename in change.renamed) {
+      final emote = Emote.from7TV(rename.emote, EmoteType.sevenTVChannel);
+      assetsStore.removeChannelEmote(rename.oldName);
+      if (emote.url.isNotEmpty) assetsStore.addChannelEmote(emote);
+      _announceEmoteChange(
+        L10n.current.chatSevenTvEmoteRenamed(
+          name: actor,
+          old: rename.oldName,
+          emote: emote.name,
+        ),
+      );
+    }
+    for (final added in change.added) {
+      final emote = Emote.from7TV(added, EmoteType.sevenTVChannel);
+      assetsStore.addChannelEmote(emote);
+      _announceEmoteChange(
+        L10n.current.chatSevenTvEmoteAdded(name: actor, emote: emote.name),
+      );
+    }
+  }
+
+  Future<void> _switchSevenTvSet(SevenTvActiveSetSwitch change) async {
+    if (change.userId != assetsStore.sevenTvUserId ||
+        change.setId == _sevenTvActiveSetId) {
+      return;
+    }
+    final switched = await assetsStore.switchSevenTvSet(change.setId);
+    if (!switched || _sevenTVChannel == null) return;
+    _sevenTvActiveSetId = change.setId;
+    if (_sevenTvSubscribedSets.add(change.setId)) {
+      _subscribeSevenTv('emote_set.update', {'object_id': change.setId});
+    }
+    _announceEmoteChange(
+      L10n.current.chatSevenTvEmoteSetSwitched(
+        name: _sevenTvActorName(change.actor),
+        set: change.setName,
+      ),
+    );
+  }
+
+  void _configureCosmetics({required bool resubscribe}) {
+    assetsStore.configureCosmetics(
+      sevenTvBadges: settings.show7TVBadges,
+      sevenTvPaints: settings.show7TVPaints,
+      sevenTvPersonalEmotes: settings.show7TVPersonalEmotes,
+      bttvPersonalEmotes: settings.showBTTVPersonalEmotes,
+      ffzRoomBadges: settings.showFFZRoomBadges,
+    );
+    final emoteSetId = _sevenTvActiveSetId;
+    if (resubscribe &&
+        settings.show7TVEmotes &&
+        _sevenTVChannel != null &&
+        emoteSetId != null) {
+      listenToSevenTVEmoteSet(emoteSetId: emoteSetId);
+    }
+  }
+
+  void _announceEmoteChange(String text) {
+    if (!settings.showEmoteChangeNotices) return;
+    messageBuffer.add(IRCMessage.createNotice(message: text));
+  }
+
+  @action
+  void listenToBttvChannel() {
+    _closeBttvChannel();
+    final generation = _bttvGeneration;
+    _bttvChannel = _connectSocket(Uri.parse('wss://sockets.betterttv.net/ws'));
+    _bttvChannelListener = _bttvChannel?.stream.listen(
+      (data) {
+        _bttvRetries = 0;
+        if (!_hasActiveChatDelay) {
+          _pendingBttvCallbacks.flushAll();
+          _onBttvEvent(data);
+        } else {
+          _enqueueDelayedCallback(
+            _pendingBttvCallbacks,
+            () => _onBttvEvent(data),
+          );
+        }
+      },
+      onError: (error) => debugPrint('BTTV events error: $error'),
+      onDone: () {
+        if (generation != _bttvGeneration || !settings.showBTTVEmotes) {
+          return;
+        }
+        _bttvChannel = null;
+        _bttvChannelListener = null;
+        _bttvRetryTimer = Timer(
+          _thirdPartyBackoff(_bttvRetries++),
+          listenToBttvChannel,
+        );
+      },
+    );
+    _bttvChannel?.sink.add(
+      jsonEncode({
+        'name': 'join_channel',
+        'data': {'name': 'twitch:$channelId'},
+      }),
+    );
+  }
+
+  void _closeBttvChannel() {
+    _bttvGeneration++;
+    _bttvRetryTimer?.cancel();
+    _bttvRetryTimer = null;
+    _bttvChannelListener?.cancel();
+    _bttvChannelListener = null;
+    _bttvChannel?.sink.close(1000);
+    _bttvChannel = null;
+  }
+
+  void _onBttvEvent(dynamic data) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(data as String);
+    } on FormatException {
+      return;
+    }
+    switch (BttvSocketEvent.parse(decoded, channelId: channelId)) {
+      case BttvEmoteCreated(:final emote):
+        final added = Emote.fromBTTV(emote, EmoteType.bttvChannel);
+        assetsStore.addChannelEmote(added);
+        _announceEmoteChange(
+          L10n.current.chatBttvEmoteAdded(emote: added.name),
+        );
+      case BttvEmoteUpdated(:final id, :final code):
+        final before = assetsStore.renameChannelEmote(
+          where: (emote) => _isBttvEmote(emote, id),
+          to: (emote) => emote.renamed(code),
+        );
+        if (before != null && before.name != code) {
+          _announceEmoteChange(
+            L10n.current.chatBttvEmoteRenamed(old: before.name, emote: code),
+          );
+        }
+      case BttvEmoteDeleted(:final id):
+        final removed = assetsStore.removeChannelEmoteWhere(
+          (emote) => _isBttvEmote(emote, id),
+        );
+        if (removed != null) {
+          _announceEmoteChange(
+            L10n.current.chatBttvEmoteRemoved(emote: removed.name),
+          );
+        }
+      case final BttvProUser user:
+        assetsStore.applyBttvProUser(user);
+      case null:
+        return;
+    }
+  }
+
+  static bool _isBttvEmote(Emote emote, String id) =>
+      emote.providerId == id &&
+      (emote.type == EmoteType.bttvChannel ||
+          emote.type == EmoteType.bttvShared);
 
   @action
   Future<void> connectToChat({bool isReconnect = false}) async {
@@ -1375,6 +2057,7 @@ abstract class ChatStoreBase with Store {
 
     _channel?.sink.close(1000);
     _channel = _connectSocket(Uri.parse('wss://irc-ws.chat.twitch.tv:443'));
+    _armIrcWatchdog();
 
     // Only show chat delay countdown on initial connection or video toggle, not on reconnects
     if (!isReconnect && _hasActiveChatDelay) {
@@ -1384,6 +2067,7 @@ abstract class ChatStoreBase with Store {
     // Listen for new messages and forward them to the handler.
     _channelListener = _channel?.stream.listen(
       (data) {
+        _armIrcWatchdog();
         final dataStr = data.toString();
 
         // Process immediately if delay is disabled or command should bypass delay
@@ -1410,6 +2094,7 @@ abstract class ChatStoreBase with Store {
         );
       },
       onDone: () async {
+        _ircWatchdog?.cancel();
         // Mark connection as disconnected for UI
         _isConnected = false;
 
@@ -1418,7 +2103,8 @@ abstract class ChatStoreBase with Store {
         _chatDelaySyncCompleted = false;
 
         if (_shouldDisconnect) {
-          _sevenTVChannel?.sink.close(1000);
+          _closeSevenTvChannel();
+          _closeBttvChannel();
           return;
         }
 
@@ -1600,7 +2286,7 @@ abstract class ChatStoreBase with Store {
       messageBuffer.clear();
     }
 
-    var remainingSeconds = _chatDelaySeconds;
+    var remainingSeconds = (_chatDelay.inMilliseconds / 1000).ceil();
 
     // Create and store reference to the countdown message
     _countdownMessage = IRCMessage.createNotice(
@@ -1737,8 +2423,7 @@ abstract class ChatStoreBase with Store {
     // Obtain the logged-in user's appearance in chat with USERSTATE and create the full message to render.
     var userStateString = _userState.raw;
     if (userStateString != null) {
-      final action = RegExp(r'^[/.]me\s', caseSensitive: false);
-      if (action.hasMatch(message)) {
+      if (_meAction.hasMatch(message)) {
         userStateString +=
             ' :\x01ACTION ${message.replaceRange(0, 3, '').trim()}\x01';
       } else {
@@ -1872,6 +2557,9 @@ abstract class ChatStoreBase with Store {
     final tail = end == -1 ? '' : line.substring(end);
     return rest.isEmpty ? '@historical=1$tail' : '@historical=1;$rest$tail';
   }
+
+  bool _hidesGift(UserNotice notice) =>
+      settings.hideGiftSubNotices && notice.isGiftNotice;
 
   /// Hands [notice] (of [message]) to the gift-bomb tracker, remembering
   /// its id so the same notice is never counted twice.
@@ -2017,12 +2705,14 @@ abstract class ChatStoreBase with Store {
         case Command.userNotice:
           final text = message.message;
           if (text != null && _muted(text)) continue;
+          if (message.command == Command.notice) _wordServerNotice(message);
           // A gift bomb's gifts fold into its header as live ones do; a
           // historical bomb never earns the pinned banner.
           final notice = message.command == Command.userNotice
               ? message.notice
               : null;
-          if (notice != null && !_trackGiftBomb(message, notice).show) {
+          if (notice != null &&
+              (!_trackGiftBomb(message, notice).show || _hidesGift(notice))) {
             // Folded into its bomb: its live copy must not count again.
             if (message.tags['id'] case final id?) _historyIds.add(id);
             continue;
@@ -2106,6 +2796,24 @@ abstract class ChatStoreBase with Store {
     }
   }
 
+  var _inBackground = false;
+
+  void handleAppBackground() {
+    _inBackground = true;
+    _messageBufferTimer?.cancel();
+  }
+
+  void handleAppResume() {
+    if (!_inBackground) return;
+    _inBackground = false;
+    if (_messageBufferTimer == null || _shouldDisconnect) return;
+    addMessages();
+    _messageBufferTimer = Timer.periodic(
+      const Duration(milliseconds: 200),
+      (timer) => addMessages(),
+    );
+  }
+
   /// Closes and disposes all the channels and controllers used by the store.
   void dispose() {
     _shouldDisconnect = true;
@@ -2119,17 +2827,24 @@ abstract class ChatStoreBase with Store {
     _restrictionTimer?.cancel();
     _cancelChatDelayCountdown();
     sleepTimer?.cancel();
+    _userCardRequests.close();
+    _shoutoutRequests.close();
+    _chatSettingsRequests.close();
+    _sharedChatBannerTimer?.cancel();
+    _emoteRefreshTimer?.cancel();
 
     _heldMessages?.dispose();
+    modTools.dispose();
     chatRules?.dispose();
 
     // Cancel WebSocket subscriptions
+    _ircWatchdog?.cancel();
     _channelListener?.cancel();
-    _sevenTVChannelListener?.cancel();
 
     // Close WebSocket channels
     _channel?.sink.close(1000);
-    _sevenTVChannel?.sink.close(1000);
+    _closeSevenTvChannel();
+    _closeBttvChannel();
 
     for (final reactionDisposer in reactions) {
       reactionDisposer();

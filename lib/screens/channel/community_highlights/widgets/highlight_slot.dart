@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:mobx/mobx.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/community_highlights.dart';
+import 'package:onset/models/report.dart';
 import 'package:onset/screens/channel/community_highlights/highlight_stack.dart';
 import 'package:onset/screens/channel/community_highlights/stores/community_highlights_store.dart';
 import 'package:onset/screens/channel/community_highlights/widgets/gift_bomb_pin.dart';
@@ -10,8 +14,10 @@ import 'package:onset/screens/channel/community_highlights/widgets/highlight_car
 import 'package:onset/screens/channel/community_highlights/widgets/incoming_raid_pin.dart';
 import 'package:onset/screens/channel/community_highlights/widgets/raid_card.dart';
 import 'package:onset/theme.dart';
+import 'package:onset/utils/twitch_report.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
+import 'package:onset/widgets/report/report_sheet.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
 import 'package:onset/widgets/twitch_web_page.dart';
@@ -34,6 +40,28 @@ IconData highlightIcon(HighlightKind kind) => switch (kind) {
   HighlightKind.incomingRaid => Icons.rocket_launch_outlined,
 };
 
+void Function(ViewerActionOutcome? outcome) viewerActionReporter(
+  BuildContext context, {
+  VoidCallback? retry,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final l = context.l10n;
+  return (outcome) {
+    if (outcome == null || outcome == ViewerActionOutcome.done) return;
+    final canRetry = retry != null && outcome == ViewerActionOutcome.failed;
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l.viewerActionResult(status: outcome.name)),
+          action: canRetry
+              ? SnackBarAction(label: l.commonRetry, onPressed: retry)
+              : null,
+        ),
+      );
+  };
+}
+
 /// The card of [item], or nothing when its data is gone.
 Widget buildHighlightCard(
   CommunityHighlightsStore store,
@@ -51,6 +79,13 @@ Widget buildHighlightCard(
     onToggle: onToggle,
     onDismiss: dismissible ? store.dismissCurrent : null,
     now: store.serverNow,
+    onVote: store.canVote
+        ? (choiceId) => unawaited(
+            store.voteInPoll(choiceId).then(viewerActionReporter(context)),
+          )
+        : null,
+    votedChoiceId: store.votedChoiceId,
+    voting: store.voting,
     onTakePart: login == null
         ? null
         : () => TwitchWebPage.open(
@@ -58,6 +93,18 @@ Widget buildHighlightCard(
             title: context.l10n.highlightTwitchChat,
             url: Uri.https('www.twitch.tv', '/popout/$login/chat'),
           ),
+    onReport: switch (login == null ? null : twitchReportUri(login)) {
+      final url? => () => reportFromOnset(
+        context,
+        target: ReportTarget.channel(
+          channelId: store.channelId,
+          name: login ?? '',
+        ),
+        title: context.l10n.reportOnTwitch,
+        fallbackUrl: url,
+      ),
+      null => null,
+    },
   );
   // Its own Observer: the data changes without the stack changing.
   return Observer(
@@ -78,6 +125,7 @@ Widget buildHighlightCard(
           pin: pin,
           card: cardFor(context),
           message: pinnedMessage?.call(context, pin),
+          onUnpin: store.canUnpin ? () => unawaited(store.unpin()) : null,
         ),
         null => const SizedBox.shrink(),
       },
@@ -88,8 +136,24 @@ Widget buildHighlightCard(
               store.channelName ?? login ?? context.l10n.highlightThisChannel,
           sourceLogin: login,
           now: store.serverNow,
-          onWatch: () => onWatchRaid(raid.raid),
-          onStay: store.onGoAlong == null ? null : store.stayOnRaid,
+          onWatch: () {
+            if (store.stayingOnRaid) {
+              unawaited(
+                store.joinRaidAgain().then(viewerActionReporter(context)),
+              );
+            }
+            onWatchRaid(raid.raid);
+          },
+          onStay: store.onGoAlong == null
+              ? null
+              : () {
+                  void stay() => unawaited(
+                    store.stayOnRaid().then(
+                      viewerActionReporter(context, retry: stay),
+                    ),
+                  );
+                  stay();
+                },
           onDismiss: dismissible ? store.dismissCurrent : null,
           onOpen: compact ? onToggle : null,
           staying: store.stayingOnRaid,

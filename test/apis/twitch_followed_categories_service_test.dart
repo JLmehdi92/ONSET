@@ -169,50 +169,6 @@ void main() {
     });
   });
 
-  group('category slug', () {
-    test('is read anonymously', () async {
-      reply({
-        'data': {
-          'game': {'slug': 'just-chatting'},
-        },
-      });
-
-      expect(await service.getCategorySlug('509658'), 'just-chatting');
-      expect(requests.single.headers.containsKey('Authorization'), isFalse);
-    });
-
-    test('a failure or an odd id gives nothing', () async {
-      reply({'errors': []}, status: 500);
-
-      expect(await service.getCategorySlug('509658'), isNull);
-      expect(await service.getCategorySlug('../x'), isNull);
-    });
-  });
-
-  group('the follow link of a category page', () {
-    test('opens the category on twitch.tv by its slug', () async {
-      reply({
-        'data': {
-          'game': {'slug': 'chess'},
-        },
-      });
-
-      expect(
-        await service.categoryPageUrl('743', name: 'Chess'),
-        Uri.https('www.twitch.tv', '/directory/category/chess'),
-      );
-    });
-
-    test('falls back to the name when the slug is unknown', () async {
-      reply({'data': null});
-
-      expect(
-        await service.categoryPageUrl('743', name: 'Chess'),
-        Uri.https('www.twitch.tv', '/directory/game/Chess'),
-      );
-    });
-  });
-
   group('the twitch.tv page of a category', () {
     test('uses the slug, or the name when the slug is unknown', () {
       expect(

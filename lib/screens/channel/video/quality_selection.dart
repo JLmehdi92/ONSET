@@ -1,12 +1,17 @@
 import 'package:onset/l10n/l10n.dart';
+import 'package:onset/models/quality_ladder.dart';
+import 'package:onset/screens/channel/video/latency_stats.dart';
 
 /// Normalises a quality name so names saved by any engine compare equal
 /// (e.g. the web player's `1080p60 (source)` and IVS's `1080p60`).
 String normalizeQualityName(String name) => name
-    .replaceAll(RegExp(r'\s*\(.*?\)'), '')
+    .replaceAll(_qualityParenthesis, '')
     .trim()
     .toLowerCase()
-    .replaceAll(RegExp(r'\s+'), '_');
+    .replaceAll(_qualitySpaces, '_');
+
+final _qualityParenthesis = RegExp(r'\s*\(.*?\)');
+final _qualitySpaces = RegExp(r'\s+');
 
 /// Twitch's name for the sound-only rendition.
 const kAudioOnlyQuality = 'audio_only';
@@ -17,6 +22,16 @@ String qualityLabel(String name, AppLocalizations l) => switch (name) {
   kAudioOnlyQuality => l.livePlayerAudioOnly,
   'Auto' => l.playerConfigAuto,
   _ => name,
+};
+
+String unavailableQualityDetail(
+  UnavailableQuality quality,
+  AppLocalizations l,
+) => switch (quality.bitrate) {
+  final bitrate? => l.livePlayerQualityUnavailableBitrate(
+    bitrate: formatBitrate(bitrate, l),
+  ),
+  null => l.livePlayerQualityUnavailable,
 };
 
 /// Picks the quality to apply once the stream's qualities are known.
@@ -59,9 +74,23 @@ bool isQualityDownSwitch(String from, String to) {
   return b.$1 < a.$1 || (b.$1 == a.$1 && b.$2 < a.$2);
 }
 
+final _qualityHeight = RegExp(r'(\d+)p(\d+)?');
+
 (int, int)? _qualityRank(String name) {
   if (normalizeQualityName(name) == kAudioOnlyQuality) return (0, 0);
-  final match = RegExp(r'(\d+)p(\d+)?').firstMatch(name);
+  final match = _qualityHeight.firstMatch(name);
   if (match == null) return null;
   return (int.parse(match.group(1)!), int.parse(match.group(2) ?? '30'));
+}
+
+const kDataSaverMaxHeight = 480;
+
+String? dataSaverQuality(List<String> available) {
+  for (final quality in available) {
+    final rank = _qualityRank(quality);
+    if (rank != null && rank.$1 > 0 && rank.$1 <= kDataSaverMaxHeight) {
+      return quality;
+    }
+  }
+  return null;
 }

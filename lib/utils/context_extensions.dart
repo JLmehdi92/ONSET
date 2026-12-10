@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:onset/apis/bttv_api.dart';
 import 'package:onset/apis/ffz_api.dart';
 import 'package:onset/apis/seventv_api.dart';
@@ -6,7 +7,6 @@ import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/apis/twitch_channel_profile_service.dart';
 import 'package:onset/apis/twitch_clip_service.dart';
 import 'package:onset/apis/twitch_community_highlights_service.dart';
-import 'package:onset/apis/twitch_directory_service.dart';
 import 'package:onset/apis/twitch_hype_train_service.dart';
 import 'package:onset/apis/twitch_vod_service.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
@@ -45,30 +45,6 @@ class LargeScreenScope extends InheritedWidget {
       large != oldWidget.large;
 }
 
-/// Static utility class for orientation-related operations.
-///
-/// Every reader below (and the [ContextExtensions] getters) depends on one
-/// aspect of the [MediaQuery] only. `MediaQuery.of` would make the caller
-/// rebuild on every change of the screen's metrics, and the software
-/// keyboard changes the view insets on every frame it slides in: a whole
-/// screen that reads its orientation would be rebuilt each frame of it.
-class OrientationUtils {
-  /// Gets the current orientation from the given context
-  static Orientation getCurrentOrientation(BuildContext context) {
-    return MediaQuery.orientationOf(context);
-  }
-
-  /// Returns true if the current orientation is portrait
-  static bool isPortrait(BuildContext context) {
-    return MediaQuery.orientationOf(context) == Orientation.portrait;
-  }
-
-  /// Returns true if the current orientation is landscape
-  static bool isLandscape(BuildContext context) {
-    return MediaQuery.orientationOf(context) == Orientation.landscape;
-  }
-}
-
 /// Comprehensive context extensions for common Flutter patterns
 extension ContextExtensions on BuildContext {
   // ===== THEME & STYLING =====
@@ -84,9 +60,6 @@ extension ContextExtensions on BuildContext {
 
   /// Gets the scaffold background color
   Color get scaffoldColor => Theme.of(this).scaffoldBackgroundColor;
-
-  /// Gets body small text color (commonly used for secondary text)
-  Color? get bodySmallColor => Theme.of(this).textTheme.bodySmall?.color;
 
   /// Gets the app's custom semantic colors. A theme built without them (a
   /// bare MaterialApp, a test) gets the ONSET palette for its brightness
@@ -125,9 +98,6 @@ extension ContextExtensions on BuildContext {
   /// Gets the safe area padding top (commonly used)
   double get safePaddingTop => MediaQuery.paddingOf(this).top;
 
-  /// Gets the safe area padding bottom (commonly used)
-  double get safePaddingBottom => MediaQuery.paddingOf(this).bottom;
-
   // ===== PROVIDER ACCESS =====
 
   /// Gets TwitchApi from provider
@@ -158,10 +128,6 @@ extension ContextExtensions on BuildContext {
   TwitchChannelProfileService get twitchChannelProfileService =>
       read<TwitchChannelProfileService>();
 
-  /// Sorted and tagged directories from anonymous GQL.
-  TwitchDirectoryService get twitchDirectoryService =>
-      read<TwitchDirectoryService>();
-
   /// Polls, predictions and pinned messages from anonymous GQL.
   TwitchCommunityHighlightsService get twitchCommunityHighlightsService =>
       read<TwitchCommunityHighlightsService>();
@@ -182,14 +148,23 @@ extension ContextExtensions on BuildContext {
   // ===== ORIENTATION =====
 
   /// Returns true if currently in portrait orientation
-  bool get isPortrait => OrientationUtils.isPortrait(this);
+  bool get isPortrait => MediaQuery.orientationOf(this) == Orientation.portrait;
 
   /// Returns true if currently in landscape orientation
-  bool get isLandscape => OrientationUtils.isLandscape(this);
+  bool get isLandscape =>
+      MediaQuery.orientationOf(this) == Orientation.landscape;
 }
 
 /// TextScaler extensions for common scaling operations
 extension TextScalerExtensions on double {
   /// Creates a linear text scaler with this scale factor
   TextScaler get textScaler => TextScaler.linear(this);
+}
+
+extension ThemeSystemOverlay on ThemeData {
+  SystemUiOverlayStyle get systemOverlayStyle =>
+      appBarTheme.systemOverlayStyle ??
+      (brightness == Brightness.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark);
 }

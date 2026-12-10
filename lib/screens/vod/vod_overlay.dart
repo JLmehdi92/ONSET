@@ -8,6 +8,7 @@ import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:intl/intl.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/vod.dart';
+import 'package:onset/models/vod_chapter.dart';
 import 'package:onset/screens/channel/channel.dart';
 import 'package:onset/screens/channel/video/overlay_common.dart';
 import 'package:onset/screens/channel/video/player_glyph.dart';
@@ -18,15 +19,18 @@ import 'package:onset/screens/vod/player_media.dart';
 import 'package:onset/screens/vod/stores/ivs_vod_store.dart';
 import 'package:onset/screens/vod/vod_player_controller.dart';
 import 'package:onset/screens/vod/vod_time.dart';
+import 'package:onset/screens/vod/widgets/go_to_time_dialog.dart';
 import 'package:onset/screens/vod/widgets/video_glyph.dart';
 import 'package:onset/screens/vod/widgets/vod_seek_bar.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/context_extensions.dart';
 import 'package:onset/utils/share_link.dart';
+import 'package:onset/widgets/cast_button.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/press_scale.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
 import 'package:onset/widgets/profile_picture.dart';
+import 'package:onset/widgets/share_sheet.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -146,6 +150,7 @@ class VodOverlay extends StatefulWidget {
     required this.media,
     required this.settings,
     this.mutedSegments = const [],
+    this.chapters = const [],
     this.fillScreen,
     this.onToggleFillScreen,
     this.showChatOverlayButton = false,
@@ -154,12 +159,16 @@ class VodOverlay extends StatefulWidget {
     this.skipButtons = true,
     this.looping,
     this.onToggleLoop,
+    this.lockable = false,
+    this.castMedia,
   });
 
   final VodPlayerController controller;
   final PlayerMedia media;
   final SettingsStore settings;
   final List<MutedSegment> mutedSegments;
+
+  final List<VodChapter> chapters;
 
   /// Fit/fill state, when the engine supports it (IVS only).
   final bool? fillScreen;
@@ -181,6 +190,10 @@ class VodOverlay extends StatefulWidget {
   final bool? looping;
   final VoidCallback? onToggleLoop;
 
+  final bool lockable;
+
+  final CastMediaSource? castMedia;
+
   @override
   State<VodOverlay> createState() => _VodOverlayState();
 }
@@ -200,12 +213,62 @@ class _VodOverlayState extends State<VodOverlay> {
   var _skipBadgeCount = 0;
   Timer? _skipBadgeTimer;
 
+  static const _holdRate = 2.0;
+  static const _unlockButtonTime = Duration(seconds: 3);
+
+  double? _rateBeforeHold;
+  var _locked = false;
+  var _unlockButtonVisible = false;
+  Timer? _unlockButtonTimer;
+
   VodPlayerController get _c => widget.controller;
 
   @override
   void dispose() {
     _skipBadgeTimer?.cancel();
+    _unlockButtonTimer?.cancel();
+    _endHold();
     super.dispose();
+  }
+
+  void _startHold() {
+    if (_c.paused || _c.ended || _rateBeforeHold != null) return;
+    _rateBeforeHold = _c.playbackRate;
+    _c.setPlaybackRate(_holdRate);
+    setState(() {});
+  }
+
+  void _endHold() {
+    final previous = _rateBeforeHold;
+    if (previous == null) return;
+    _rateBeforeHold = null;
+    _c.setPlaybackRate(previous);
+    if (mounted) setState(() {});
+  }
+
+  void _lock() {
+    _endHold();
+    setState(() {
+      _locked = true;
+      _unlockButtonVisible = false;
+    });
+  }
+
+  void _unlock() {
+    _unlockButtonTimer?.cancel();
+    setState(() {
+      _locked = false;
+      _unlockButtonVisible = false;
+    });
+    _c.showOverlay();
+  }
+
+  void _revealUnlockButton() {
+    _unlockButtonTimer?.cancel();
+    setState(() => _unlockButtonVisible = true);
+    _unlockButtonTimer = Timer(_unlockButtonTime, () {
+      if (mounted) setState(() => _unlockButtonVisible = false);
+    });
   }
 
   void _onDoubleTap(double width) {
@@ -266,6 +329,7 @@ class _VodOverlayState extends State<VodOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    if (_locked) return _lockedLayer(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         final m = _metricsFor(constraints);
@@ -292,9 +356,26 @@ class _VodOverlayState extends State<VodOverlay> {
                   onTap: _c.handleVideoTap,
                   onDoubleTapDown: (d) => _doubleTapAt = d.localPosition,
                   onDoubleTap: () => _onDoubleTap(constraints.maxWidth),
+                  onLongPressStart: (_) => _startHold(),
+                  onLongPressEnd: (_) => _endHold(),
+                  onLongPressCancel: _endHold,
                 ),
               ),
             ),
+            if (_rateBeforeHold != null)
+              Positioned(
+                top: m.edge + 52,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: _HoldSpeedBadge(
+                      key: const ValueKey('hold-speed-badge'),
+                      label: formatPlaybackRate(_holdRate, context.l10n),
+                    ),
+                  ),
+                ),
+              ),
             if (badgeForward != null)
               Positioned(
                 left: badgeForward ? null : 34,
@@ -327,6 +408,49 @@ class _VodOverlayState extends State<VodOverlay> {
           ],
         );
       },
+    );
+  }
+
+  Widget _lockedLayer(BuildContext context) {
+    final fade = motionDuration(context, const Duration(milliseconds: 200));
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _revealUnlockButton,
+        ),
+        SafeArea(
+          child: Align(
+            alignment: AlignmentDirectional.topStart,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: IgnorePointer(
+                ignoring: !_unlockButtonVisible,
+                child: AnimatedOpacity(
+                  opacity: _unlockButtonVisible ? 1 : 0,
+                  duration: fade,
+                  child: _unlockButtonVisible
+                      ? DecoratedBox(
+                          decoration: const BoxDecoration(
+                            color: Color(0x8C000000),
+                            shape: BoxShape.circle,
+                          ),
+                          child: _OverlayButton(
+                            tooltip: context.l10n.vodUnlockScreen,
+                            glyph: VideoGlyphKind.lock,
+                            selected: true,
+                            color: context.onsetColors.live,
+                            onPressed: _unlock,
+                          ),
+                        )
+                      : const SizedBox(width: 44, height: 44),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -382,16 +506,19 @@ class _VodOverlayState extends State<VodOverlay> {
           right: m.seekSide,
           // The 40 dp touch band is centred on the 24 dp bar.
           bottom: m.seekBottom - 8,
-          child: Observer(
-            builder: (context) => VodSeekBar(
-              position: _c.position,
-              duration: _c.duration,
-              buffered: _c.buffered,
-              mutedSegments: widget.mutedSegments,
-              onSeek: _c.seekTo,
-              onScrubbing: (scrubbing) {
-                if (scrubbing) _c.showOverlay();
-              },
+          child: RepaintBoundary(
+            child: Observer(
+              builder: (context) => VodSeekBar(
+                position: _c.position,
+                duration: _c.duration,
+                buffered: _c.buffered,
+                mutedSegments: widget.mutedSegments,
+                chapters: widget.chapters,
+                onSeek: _c.seekTo,
+                onScrubbing: (scrubbing) {
+                  if (scrubbing) _c.showOverlay();
+                },
+              ),
             ),
           ),
         ),
@@ -569,6 +696,22 @@ class _VodOverlayState extends State<VodOverlay> {
             color: widget.looping == true ? accent : _Over.text,
             onPressed: widget.onToggleLoop,
           ),
+        if (widget.lockable)
+          _OverlayButton(
+            tooltip: context.l10n.vodLockScreen,
+            glyph: VideoGlyphKind.lock,
+            onPressed: _lock,
+          ),
+        if (widget.castMedia case final castMedia?)
+          CastButton(
+            media: castMedia,
+            onCastStarted: () {
+              if (!_c.paused) _c.togglePlay();
+            },
+            onCastStopped: () {
+              if (_c.paused) _c.togglePlay();
+            },
+          ),
         _OverlayButton(
           tooltip: context.l10n.playerSettings,
           glyph: VideoGlyphKind.settings,
@@ -635,28 +778,36 @@ class _VodOverlayState extends State<VodOverlay> {
       builder: (context) {
         final rate = _c.playbackRate;
         final silent = _c.muted || _c.volume == 0;
-        final elapsed = formatVodTime(_c.position);
         final total = formatVodTime(_c.duration);
         return Row(
           children: [
             Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(
-                  '$elapsed / $total',
-                  semanticsLabel: context.l10n.playerElapsed(
-                    elapsed: elapsed,
-                    total: total,
-                  ),
-                  style: TextStyle(
-                    fontFamily: OnsetTokens.bodyFamily,
-                    color: _Over.text,
-                    fontSize: m.timeSize,
-                    fontWeight: FontWeight.w600,
-                    shadows: kPlayerChromeShadow,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
+              child: RepaintBoundary(
+                child: Observer(
+                  builder: (context) {
+                    final elapsed = formatVodTime(
+                      Duration(seconds: _c.positionSeconds),
+                    );
+                    return FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        '$elapsed / $total',
+                        semanticsLabel: context.l10n.playerElapsed(
+                          elapsed: elapsed,
+                          total: total,
+                        ),
+                        style: TextStyle(
+                          fontFamily: OnsetTokens.bodyFamily,
+                          color: _Over.text,
+                          fontSize: m.timeSize,
+                          fontWeight: FontWeight.w600,
+                          shadows: kPlayerChromeShadow,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -958,6 +1109,48 @@ class _SpeedPill extends StatelessWidget {
 /// "−10 s" / "+10 s" in a 72 dp disc after a side double tap: it pops in,
 /// holds, then fades (700 ms); a plain fade under reduce
 /// motion.
+class _HoldSpeedBadge extends StatelessWidget {
+  const _HoldSpeedBadge({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 30,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    decoration: BoxDecoration(
+      color: const Color(0x8C000000),
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(
+        color: _Over.pillRing,
+        width: OnsetTokens.hairlineWidth,
+      ),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        const VideoGlyph(
+          VideoGlyphKind.skipForward,
+          color: _Over.text,
+          size: 16,
+        ),
+        Text(
+          label,
+          style: const TextStyle(
+            fontFamily: OnsetTokens.bodyFamily,
+            color: _Over.text,
+            fontSize: 13,
+            fontWeight: FontWeight.w700,
+            height: 1,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
 class _SkipBadge extends StatelessWidget {
   const _SkipBadge({super.key, required this.forward, required this.duration});
 
@@ -1028,7 +1221,16 @@ Future<void> showVodSettingsSheet(
   required PlayerMedia media,
 }) => showOnsetSheet<void>(
   context: context,
-  builder: (context) => VodSettingsSheet(controller: controller, media: media),
+  builder: (sheetContext) => VodSettingsSheet(
+    controller: controller,
+    media: media,
+    onShare: (link) => showShareSheet(
+      context,
+      url: link,
+      channelId: media.ownerId,
+      channelName: media.ownerDisplayName,
+    ),
+  ),
 );
 
 /// Quality, volume, captions, playback speed and share-at-time for a VOD or
@@ -1039,10 +1241,12 @@ class VodSettingsSheet extends StatelessWidget {
     super.key,
     required this.controller,
     required this.media,
+    this.onShare,
   });
 
   final VodPlayerController controller;
   final PlayerMedia media;
+  final Future<void> Function(String link)? onShare;
 
   void _pickQuality(BuildContext context, String quality) {
     controller.setQuality(quality);
@@ -1052,6 +1256,18 @@ class VodSettingsSheet extends StatelessWidget {
       ),
     );
     Navigator.pop(context);
+  }
+
+  Future<void> _goToTime(BuildContext context) async {
+    final navigator = Navigator.of(context);
+    final target = await showGoToTimeDialog(
+      context,
+      position: controller.position,
+      length: controller.duration,
+    );
+    if (target == null) return;
+    controller.seekTo(target);
+    navigator.pop();
   }
 
   @override
@@ -1129,7 +1345,9 @@ class VodSettingsSheet extends StatelessWidget {
                     label: media.shareLabel,
                     detail: Observer(
                       builder: (context) {
-                        final link = media.shareLink(controller.position);
+                        final link = media.shareLink(
+                          Duration(seconds: controller.positionSeconds),
+                        );
                         final at = Uri.tryParse(link)?.queryParameters['t'];
                         if (at == null) return const SizedBox.shrink();
                         return Text(
@@ -1149,15 +1367,24 @@ class VodSettingsSheet extends StatelessWidget {
                       await Clipboard.setData(ClipboardData(text: link));
                     },
                   ),
+                  if (media.canGoToTime)
+                    _LinkRow(
+                      glyph: VideoGlyphKind.skipForward,
+                      label: context.l10n.vodGoToTime,
+                      onTap: () => _goToTime(context),
+                    ),
                   _LinkRow(
                     glyph: VideoGlyphKind.share,
                     label: context.l10n.clipShare,
                     onTap: () async {
-                      await shareLink(
-                        context,
-                        media.shareLink(controller.position),
-                        subject: media.title,
-                      );
+                      final link = media.shareLink(controller.position);
+                      final onShare = this.onShare;
+                      if (onShare != null) {
+                        Navigator.pop(context);
+                        await onShare(link);
+                        return;
+                      }
+                      await shareLink(context, link, subject: media.title);
                       if (context.mounted) Navigator.pop(context);
                     },
                   ),

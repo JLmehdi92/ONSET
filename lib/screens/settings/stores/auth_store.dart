@@ -12,6 +12,7 @@ import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/main.dart';
+import 'package:onset/screens/settings/account/block_reason_picker.dart';
 import 'package:onset/screens/settings/stores/user_store.dart';
 import 'package:onset/services/telemetry.dart';
 import 'package:onset/services/twitch_web_token_service.dart';
@@ -76,7 +77,39 @@ abstract class AuthBase with Store {
       'moderator:manage:banned_users moderator:manage:chat_messages '
       'moderator:manage:chat_settings moderator:manage:warnings '
       'moderator:read:followers user:manage:whispers '
-      'user:read:emotes user:read:chat clips:edit';
+      'user:read:emotes user:read:chat clips:edit '
+      'moderator:manage:announcements moderator:manage:shoutouts '
+      'moderator:manage:shield_mode moderator:manage:automod '
+      'moderator:manage:blocked_terms moderator:manage:unban_requests '
+      'moderator:manage:suspicious_users moderator:read:moderators '
+      'moderator:read:vips user:write:chat';
+
+  static const channelToolScopes = {
+    'channel:manage:moderators',
+    'channel:manage:vips',
+    'channel:manage:broadcast',
+    'channel:edit:commercial',
+    'channel:manage:raids',
+    'channel:manage:polls',
+    'channel:manage:predictions',
+    'channel:manage:redemptions',
+  };
+
+  static const _extraScopesKey = 'extra_login_scopes';
+
+  final _extraScopes = <String>{};
+
+  String get requestedScopes =>
+      {...loginScopes.split(' '), ..._extraScopes}.join(' ');
+
+  Future<void> requestScopes(Set<String> scopes) async {
+    _extraScopes.addAll(scopes.where(channelToolScopes.contains));
+    try {
+      await _storage.write(key: _extraScopesKey, value: _extraScopes.join(' '));
+    } catch (error) {
+      debugPrint('Extra scopes not saved: $error');
+    }
+  }
 
   /// Where the user token is kept, for the go-live background check (its
   /// own isolate, without this store).
@@ -182,10 +215,12 @@ abstract class AuthBase with Store {
   /// miss: the user may have pasted one by hand, and a transient read failure
   /// must not throw away a working credential.
   @action
-  Future<bool> harvestTwitchWebToken() async {
+  Future<bool> harvestTwitchWebToken({Future<Object?>? pageCookies}) async {
     final epoch = _authEpoch;
     final webEpoch = _webSessionEpoch;
-    final harvested = await _webTokenService.readAuthToken();
+    final harvested = pageCookies != null && !_isAndroid
+        ? await _webTokenService.readAuthTokenFromPage(pageCookies)
+        : await _webTokenService.readAuthToken();
 
     // Signed out while reading: the jar it read belonged to the session that
     // just ended, and storing it would hand the next account its token.
@@ -481,6 +516,7 @@ abstract class AuthBase with Store {
     VoidCallback? onSignedIn,
     VoidCallback? onNotSignedIn,
     LoginAttempt? attempt,
+    Future<Object?> Function()? pageCookies,
   }) {
     // The redirect URI, exactly, and only for the page itself: a frame
     // inside it, another path or host, or a token without the state of the
@@ -513,10 +549,11 @@ abstract class AuthBase with Store {
                 .whereType<Future<bool>>()
                 .firstOrNull;
       if (outcome != null) {
+        final cookies = _isAndroid ? null : _readPageCookies(pageCookies);
         unawaited(
           outcome
               .then((worked) async {
-                if (worked) return harvestTwitchWebToken();
+                if (worked) return harvestTwitchWebToken(pageCookies: cookies);
                 // The page may have signed the shared jar in as an account
                 // that is not the session's: then its twitch.tv session goes.
                 await _clearJarIfForeign();
@@ -546,6 +583,19 @@ abstract class AuthBase with Store {
 
     // Always allow navigation to the next URL.
     return NavigationDecision.navigate;
+  }
+
+  Future<Object?>? _readPageCookies(Future<Object?> Function()? read) {
+    if (read == null) return null;
+    try {
+      return read().catchError((Object e) {
+        debugPrint('Reading the page cookies failed: ${e.runtimeType}');
+        return null;
+      });
+    } catch (e) {
+      debugPrint('Reading the page cookies failed: ${e.runtimeType}');
+      return null;
+    }
   }
 
   /// The token the last successful [login] signed in with (in memory only),
@@ -655,7 +705,7 @@ abstract class AuthBase with Store {
         'client_id': clientId,
         'redirect_uri': 'https://twitch.tv/login',
         'response_type': 'token',
-        'scope': loginScopes,
+        'scope': requestedScopes,
         'force_verify': 'true',
         'state': state,
       },
@@ -722,6 +772,9 @@ abstract class AuthBase with Store {
             onSignedIn: onSignedIn,
             onNotSignedIn: onNotSignedIn,
             attempt: attempt,
+            pageCookies: () => webViewController.runJavaScriptReturningResult(
+              'document.cookie',
+            ),
           ),
           onPageStarted: page,
           onUrlChange: (change) => page(change.url),
@@ -772,6 +825,7 @@ abstract class AuthBase with Store {
     BuildContext context, {
     required String targetUser,
     required String targetUserId,
+    BlockSource? source,
   }) {
     final isBlocked = user.blockedUsers
         .where((blockedUser) => blockedUser.userId == targetUserId)
@@ -784,30 +838,43 @@ abstract class AuthBase with Store {
         ? l.settingsUnblockMessage(name: targetUser)
         : l.settingsBlockMessage(name: targetUser);
 
-    void onPressed() {
-      if (isBlocked) {
-        user.unblock(targetId: targetUserId);
-      } else {
-        user.block(targetId: targetUserId, displayName: targetUser);
-      }
-      Navigator.pop(context);
-    }
+    BlockReason? reason;
 
     return showDialog(
       context: context,
-      builder: (context) => OnsetAlertDialog(
-        title: title,
-        message: message,
-        actions: [
-          TextButton(
-            onPressed: Navigator.of(context).pop,
-            child: Text(context.l10n.commonCancel),
-          ),
-          FilledButton(
-            onPressed: onPressed,
-            child: Text(context.l10n.commonYes),
-          ),
-        ],
+      builder: (context) => StatefulBuilder(
+        builder: (context, setState) => OnsetAlertDialog(
+          title: title,
+          message: message,
+          content: isBlocked
+              ? null
+              : BlockReasonPicker(
+                  selected: reason,
+                  onSelected: (choice) => setState(() => reason = choice),
+                ),
+          actions: [
+            TextButton(
+              onPressed: Navigator.of(context).pop,
+              child: Text(context.l10n.commonCancel),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (isBlocked) {
+                  user.unblock(targetId: targetUserId);
+                } else {
+                  user.block(
+                    targetId: targetUserId,
+                    displayName: targetUser,
+                    reason: reason,
+                    source: source,
+                  );
+                }
+                Navigator.pop(context);
+              },
+              child: Text(context.l10n.commonYes),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -831,6 +898,10 @@ abstract class AuthBase with Store {
     try {
       // Read and set the currently stored user token, if any.
       _token = await _storage.read(key: _userTokenKey);
+      final extra = await _storage.read(key: _extraScopesKey);
+      _extraScopes.addAll(
+        (extra ?? '').split(' ').where(channelToolScopes.contains),
+      );
 
       // Restore the optional twitch.tv web token used for enhanced-broadcast
       // renditions; its absence is not an error.
@@ -1167,6 +1238,7 @@ abstract class AuthBase with Store {
         _tokenClientId = foreignClient;
         _tokenIsValid = true;
         await user.init(details: details);
+        _interactiveLogins++;
         _isLoggedIn = true;
         _signedInWith = token;
         _error = null;
@@ -1207,8 +1279,28 @@ abstract class AuthBase with Store {
     await _exclusive(_endSession);
   }
 
+  var _interactiveLogins = 0;
+
+  int get interactiveLogins => _interactiveLogins;
+
+  final _sessionEndListeners = <Future<void> Function()>[];
+
+  void addSessionEndListener(Future<void> Function() listener) =>
+      _sessionEndListeners.add(listener);
+
+  Future<void> _notifySessionEnd() async {
+    for (final listener in List.of(_sessionEndListeners)) {
+      try {
+        await listener();
+      } catch (e) {
+        debugPrint('A session end step failed: ${e.runtimeType}');
+      }
+    }
+  }
+
   Future<void> _endSession() async {
     await _forgetWebSession();
+    await _notifySessionEnd();
 
     try {
       // Revoke the user token so it stops working everywhere; logging out

@@ -11,6 +11,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <!-- In-app updates: installs a downloaded ONSET build through PackageInstaller. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Schedule reminders: put back after a reboot (flutter_local_notifications). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Merged in by the Firebase Analytics library: ONSET never reads the
@@ -55,6 +56,10 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.NOTIFICATION_PREFERENCES"/>
+            </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -64,10 +69,35 @@
                 <data android:host="www.twitch.tv" />
                 <data android:host="m.twitch.tv" />
                 <data android:host="clips.twitch.tv" />
+                <data android:host="go.twitch.tv" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="twitch" />
+                <data android:scheme="ttv" />
+                <data android:host="stream" />
+                <data android:host="channel" />
+                <data android:host="profile" />
+                <data android:host="open" />
+                <data android:host="following" />
+                <data android:host="directory" />
+                <data android:host="game" />
+                <data android:host="search" />
+                <data android:host="video" />
+                <data android:host="activity" />
             </intent-filter>
         </activity>
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="app.onset.CastOptionsProvider" />
         <service
             android:name=".BackgroundAudioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+        <service
+            android:name=".FloatingPlayerService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
         <!-- In-app updates: the install session's status, sent by the system only. -->

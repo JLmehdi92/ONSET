@@ -39,8 +39,46 @@ SettingsStore _$SettingsStoreFromJson(
           ?.map((e) => e as String)
           .toList() ??
       []
+  ..confirmExternalLinks = json['confirmExternalLinks'] as bool? ?? true
   ..launchUrlExternal = json['launchUrlExternal'] as bool? ?? false
   ..mentionNotifications = json['mentionNotifications'] as bool? ?? true
+  ..mutedWhisperUserIds =
+      (json['mutedWhisperUserIds'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      []
+  ..archivedWhisperUserIds =
+      (json['archivedWhisperUserIds'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      []
+  ..clipDiscovery =
+      $enumDecodeNullable(
+        _$ClipDiscoveryEnumMap,
+        json['clipDiscovery'],
+        unknownValue: ClipDiscovery.all,
+      ) ??
+      ClipDiscovery.all
+  ..dataSaver = json['dataSaver'] as bool? ?? false
+  ..followedVideosSeenAt = json['followedVideosSeenAt'] as String? ?? ''
+  ..pointsIntroSeen = json['pointsIntroSeen'] as bool? ?? false
+  ..appOpens = (json['appOpens'] as num?)?.toInt() ?? 0
+  ..feedbackPromptAtOpen = (json['feedbackPromptAtOpen'] as num?)?.toInt() ?? 0
+  ..feedbackPromptDone = json['feedbackPromptDone'] as bool? ?? false
+  ..seenNewFeatures =
+      (json['seenNewFeatures'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      []
+  ..hideViewerCount = json['hideViewerCount'] as bool? ?? false
+  ..streamPreviews = json['streamPreviews'] as bool? ?? true
+  ..mutePreviews = json['mutePreviews'] as bool? ?? true
+  ..alertsOverLandscapeVideo = json['alertsOverLandscapeVideo'] as bool? ?? true
+  ..notInterestedChannels =
+      (json['notInterestedChannels'] as Map<String, dynamic>?)?.map(
+        (k, e) => MapEntry(k, e as String),
+      ) ??
+      {}
   ..appLanguage =
       $enumDecodeNullable(
         _$AppLanguageEnumMap,
@@ -50,7 +88,7 @@ SettingsStore _$SettingsStoreFromJson(
       AppLanguage.system
   ..languagePromptVersion =
       (json['languagePromptVersion'] as num?)?.toInt() ?? 0
-  ..showVideo = json['showVideo'] as bool? ?? true
+  ..savedShowVideo = json['showVideo'] as bool? ?? true
   ..warnMatureContent = json['warnMatureContent'] as bool? ?? true
   ..showCaptions = json['showCaptions'] as bool? ?? false
   ..captionSize =
@@ -69,10 +107,20 @@ SettingsStore _$SettingsStoreFromJson(
       CaptionBackground.black
   ..captionLanguage = json['captionLanguage'] as String? ?? ''
   ..portraitVideoScale = (json['portraitVideoScale'] as num?)?.toDouble() ?? 1.0
+  ..portraitChatHeight =
+      $enumDecodeNullable(
+        _$PortraitChatHeightEnumMap,
+        readPortraitChatHeight(json, 'portraitChatHeight'),
+        unknownValue: PortraitChatHeight.low,
+      ) ??
+      PortraitChatHeight.low
   ..defaultToHighestQuality = json['defaultToHighestQuality'] as bool? ?? false
   ..useTextureRendering = json['useTextureRendering'] as bool? ?? true
   ..keepScreenAwake = json['keepScreenAwake'] as bool? ?? true
   ..backgroundAudio = json['backgroundAudio'] as bool? ?? false
+  ..backgroundAudioHeadphonesOnly =
+      json['backgroundAudioHeadphonesOnly'] as bool? ?? false
+  ..autoPictureInPicture = json['autoPictureInPicture'] as bool? ?? true
   ..playerEngine =
       $enumDecodeNullable(
         _$PlayerEngineEnumMap,
@@ -124,13 +172,33 @@ SettingsStore _$SettingsStoreFromJson(
         unknownValue: TimestampType.disabled,
       ) ??
       TimestampType.disabled
+  ..readableNameColors = json['readableNameColors'] as bool? ?? true
+  ..increaseChatContrast = json['increaseChatContrast'] as bool? ?? false
   ..autoSyncChatDelay = json['autoSyncChatDelay'] as bool? ?? true
   ..chatDelay = (json['chatDelay'] as num?)?.toDouble() ?? 0.0
+  ..chatDelayMargin = (json['chatDelayMargin'] as num?)?.toDouble() ?? 0.5
   ..chatSyncDefaultApplied = json['chatSyncDefaultApplied'] as bool? ?? false
   ..highlightFirstTimeChatter =
       json['highlightFirstTimeChatter'] as bool? ?? true
   ..showUserNotices = json['showUserNotices'] as bool? ?? true
   ..collapseGiftBombs = json['collapseGiftBombs'] as bool? ?? true
+  ..hideGiftSubNotices = json['hideGiftSubNotices'] as bool? ?? false
+  ..hideGiftCount = json['hideGiftCount'] as bool? ?? false
+  ..chatBubbleEvents =
+      (json['chatBubbleEvents'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      []
+  ..noticesHiddenChannelIds =
+      (json['noticesHiddenChannelIds'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      []
+  ..hiddenChannelIds =
+      (json['hiddenChannelIds'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      []
   ..showHypeTrain = json['showHypeTrain'] as bool? ?? true
   ..showCommunityHighlights = json['showCommunityHighlights'] as bool? ?? true
   ..showCelebrations = json['showCelebrations'] as bool? ?? true
@@ -152,8 +220,15 @@ SettingsStore _$SettingsStoreFromJson(
       ) ??
       LandscapeCutoutType.none
   ..chatWidth = (json['chatWidth'] as num?)?.toDouble() ?? 0.2
+  ..overlayChatTop = (json['overlayChatTop'] as num?)?.toDouble() ?? 0.0
+  ..overlayChatHeight = (json['overlayChatHeight'] as num?)?.toDouble() ?? 1.0
   ..fullScreenChatOverlayOpacity =
       (json['fullScreenChatOverlayOpacity'] as num?)?.toDouble() ?? 0.5
+  ..tapToCloseOverlayChat = json['tapToCloseOverlayChat'] as bool? ?? false
+  ..showModActionsInChat = json['showModActionsInChat'] as bool? ?? true
+  ..landscapeChatModes = landscapeChatModesFromJson(
+    json['landscapeChatModes'] as List?,
+  )
   ..autocomplete = json['autocomplete'] as bool? ?? true
   ..showTwitchEmotes = json['showTwitchEmotes'] as bool? ?? true
   ..showTwitchBadges = json['showTwitchBadges'] as bool? ?? true
@@ -162,6 +237,12 @@ SettingsStore _$SettingsStoreFromJson(
   ..showBTTVBadges = json['showBTTVBadges'] as bool? ?? true
   ..showFFZEmotes = json['showFFZEmotes'] as bool? ?? true
   ..showFFZBadges = json['showFFZBadges'] as bool? ?? true
+  ..show7TVBadges = json['show7TVBadges'] as bool? ?? true
+  ..show7TVPaints = json['show7TVPaints'] as bool? ?? true
+  ..show7TVPersonalEmotes = json['show7TVPersonalEmotes'] as bool? ?? true
+  ..showBTTVPersonalEmotes = json['showBTTVPersonalEmotes'] as bool? ?? true
+  ..showFFZRoomBadges = json['showFFZRoomBadges'] as bool? ?? true
+  ..showEmoteChangeNotices = json['showEmoteChangeNotices'] as bool? ?? true
   ..showRecentMessages = json['showRecentMessages'] as bool? ?? false
   ..persistChatTabs = json['persistChatTabs'] as bool? ?? true
   ..secondaryTabs =
@@ -190,6 +271,13 @@ SettingsStore _$SettingsStoreFromJson(
       (json['pinnedChannelIds'] as List<dynamic>?)
           ?.map((e) => e as String)
           .toList() ??
+      []
+  ..animatedEmotesCalloutShown =
+      json['animatedEmotesCalloutShown'] as bool? ?? false
+  ..hiddenPinnedChatIds =
+      (json['hiddenPinnedChatIds'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
       [];
 
 Map<String, dynamic> _$SettingsStoreToJson(
@@ -203,21 +291,41 @@ Map<String, dynamic> _$SettingsStoreToJson(
   'followedSort': _$FollowedSortEnumMap[instance.followedSort]!,
   'streamLanguage': instance.streamLanguage,
   'hiddenContentLabels': instance.hiddenContentLabels,
+  'confirmExternalLinks': instance.confirmExternalLinks,
   'launchUrlExternal': instance.launchUrlExternal,
   'mentionNotifications': instance.mentionNotifications,
+  'mutedWhisperUserIds': instance.mutedWhisperUserIds,
+  'archivedWhisperUserIds': instance.archivedWhisperUserIds,
+  'clipDiscovery': _$ClipDiscoveryEnumMap[instance.clipDiscovery]!,
+  'dataSaver': instance.dataSaver,
+  'followedVideosSeenAt': instance.followedVideosSeenAt,
+  'pointsIntroSeen': instance.pointsIntroSeen,
+  'appOpens': instance.appOpens,
+  'feedbackPromptAtOpen': instance.feedbackPromptAtOpen,
+  'feedbackPromptDone': instance.feedbackPromptDone,
+  'seenNewFeatures': instance.seenNewFeatures,
+  'hideViewerCount': instance.hideViewerCount,
+  'streamPreviews': instance.streamPreviews,
+  'mutePreviews': instance.mutePreviews,
+  'alertsOverLandscapeVideo': instance.alertsOverLandscapeVideo,
+  'notInterestedChannels': instance.notInterestedChannels,
   'appLanguage': _$AppLanguageEnumMap[instance.appLanguage]!,
   'languagePromptVersion': instance.languagePromptVersion,
-  'showVideo': instance.showVideo,
+  'showVideo': instance.savedShowVideo,
   'warnMatureContent': instance.warnMatureContent,
   'showCaptions': instance.showCaptions,
   'captionSize': _$CaptionSizeEnumMap[instance.captionSize]!,
   'captionBackground': _$CaptionBackgroundEnumMap[instance.captionBackground]!,
   'captionLanguage': instance.captionLanguage,
   'portraitVideoScale': instance.portraitVideoScale,
+  'portraitChatHeight':
+      _$PortraitChatHeightEnumMap[instance.portraitChatHeight]!,
   'defaultToHighestQuality': instance.defaultToHighestQuality,
   'useTextureRendering': instance.useTextureRendering,
   'keepScreenAwake': instance.keepScreenAwake,
   'backgroundAudio': instance.backgroundAudio,
+  'backgroundAudioHeadphonesOnly': instance.backgroundAudioHeadphonesOnly,
+  'autoPictureInPicture': instance.autoPictureInPicture,
   'playerEngine': _$PlayerEngineEnumMap[instance.playerEngine]!,
   'liveCatchUpMode': _$LiveCatchUpModeEnumMap[instance.liveCatchUpMode]!,
   'bufferProfile': _$BufferProfileEnumMap[instance.bufferProfile]!,
@@ -239,12 +347,20 @@ Map<String, dynamic> _$SettingsStoreToJson(
   'showModerationNotices': instance.showModerationNotices,
   'showChatMessageDividers': instance.showChatMessageDividers,
   'timestampType': _$TimestampTypeEnumMap[instance.timestampType]!,
+  'readableNameColors': instance.readableNameColors,
+  'increaseChatContrast': instance.increaseChatContrast,
   'autoSyncChatDelay': instance.autoSyncChatDelay,
   'chatDelay': instance.chatDelay,
+  'chatDelayMargin': instance.chatDelayMargin,
   'chatSyncDefaultApplied': instance.chatSyncDefaultApplied,
   'highlightFirstTimeChatter': instance.highlightFirstTimeChatter,
   'showUserNotices': instance.showUserNotices,
   'collapseGiftBombs': instance.collapseGiftBombs,
+  'hideGiftSubNotices': instance.hideGiftSubNotices,
+  'hideGiftCount': instance.hideGiftCount,
+  'chatBubbleEvents': instance.chatBubbleEvents,
+  'noticesHiddenChannelIds': instance.noticesHiddenChannelIds,
+  'hiddenChannelIds': instance.hiddenChannelIds,
   'showHypeTrain': instance.showHypeTrain,
   'showCommunityHighlights': instance.showCommunityHighlights,
   'showCelebrations': instance.showCelebrations,
@@ -255,7 +371,14 @@ Map<String, dynamic> _$SettingsStoreToJson(
   'landscapeForceVerticalChat': instance.landscapeForceVerticalChat,
   'landscapeCutout': _$LandscapeCutoutTypeEnumMap[instance.landscapeCutout]!,
   'chatWidth': instance.chatWidth,
+  'overlayChatTop': instance.overlayChatTop,
+  'overlayChatHeight': instance.overlayChatHeight,
   'fullScreenChatOverlayOpacity': instance.fullScreenChatOverlayOpacity,
+  'tapToCloseOverlayChat': instance.tapToCloseOverlayChat,
+  'showModActionsInChat': instance.showModActionsInChat,
+  'landscapeChatModes': instance.landscapeChatModes
+      .map((e) => _$LandscapeChatModeEnumMap[e]!)
+      .toList(),
   'autocomplete': instance.autocomplete,
   'showTwitchEmotes': instance.showTwitchEmotes,
   'showTwitchBadges': instance.showTwitchBadges,
@@ -264,6 +387,12 @@ Map<String, dynamic> _$SettingsStoreToJson(
   'showBTTVBadges': instance.showBTTVBadges,
   'showFFZEmotes': instance.showFFZEmotes,
   'showFFZBadges': instance.showFFZBadges,
+  'show7TVBadges': instance.show7TVBadges,
+  'show7TVPaints': instance.show7TVPaints,
+  'show7TVPersonalEmotes': instance.show7TVPersonalEmotes,
+  'showBTTVPersonalEmotes': instance.showBTTVPersonalEmotes,
+  'showFFZRoomBadges': instance.showFFZRoomBadges,
+  'showEmoteChangeNotices': instance.showEmoteChangeNotices,
   'showRecentMessages': instance.showRecentMessages,
   'persistChatTabs': instance.persistChatTabs,
   'secondaryTabs': instance.secondaryTabs,
@@ -279,6 +408,8 @@ Map<String, dynamic> _$SettingsStoreToJson(
   'fullScreen': instance.fullScreen,
   'fullScreenChatOverlay': instance.fullScreenChatOverlay,
   'pinnedChannelIds': instance.pinnedChannelIds,
+  'animatedEmotesCalloutShown': instance.animatedEmotesCalloutShown,
+  'hiddenPinnedChatIds': instance.hiddenPinnedChatIds,
 };
 
 const _$ThemeTypeEnumMap = {
@@ -299,6 +430,12 @@ const _$FollowedSortEnumMap = {
   FollowedSort.recent: 'recent',
   FollowedSort.name: 'name',
   FollowedSort.category: 'category',
+  FollowedSort.recommended: 'recommended',
+};
+
+const _$ClipDiscoveryEnumMap = {
+  ClipDiscovery.all: 'all',
+  ClipDiscovery.featured: 'featured',
 };
 
 const _$AppLanguageEnumMap = {
@@ -318,6 +455,13 @@ const _$CaptionBackgroundEnumMap = {
   CaptionBackground.black: 'black',
   CaptionBackground.translucent: 'translucent',
   CaptionBackground.none: 'none',
+};
+
+const _$PortraitChatHeightEnumMap = {
+  PortraitChatHeight.low: 'low',
+  PortraitChatHeight.medium: 'medium',
+  PortraitChatHeight.high: 'high',
+  PortraitChatHeight.custom: 'custom',
 };
 
 const _$PlayerEngineEnumMap = {
@@ -360,6 +504,12 @@ const _$LandscapeCutoutTypeEnumMap = {
   LandscapeCutoutType.both: 'both',
 };
 
+const _$LandscapeChatModeEnumMap = {
+  LandscapeChatMode.overlay: 'overlay',
+  LandscapeChatMode.column: 'column',
+  LandscapeChatMode.hidden: 'hidden',
+};
+
 // **************************************************************************
 // StoreGenerator
 // **************************************************************************
@@ -367,6 +517,14 @@ const _$LandscapeCutoutTypeEnumMap = {
 // ignore_for_file: non_constant_identifier_names, unnecessary_brace_in_string_interps, unnecessary_lambdas, prefer_expression_function_bodies, lines_longer_than_80_chars, avoid_as, avoid_annotating_with_dynamic, no_leading_underscores_for_local_identifiers
 
 mixin _$SettingsStore on _SettingsStoreBase, Store {
+  Computed<double?>? _$nameColorContrastComputed;
+
+  @override
+  double? get nameColorContrast =>
+      (_$nameColorContrastComputed ??= Computed<double?>(
+        () => super.nameColorContrast,
+        name: '_SettingsStoreBase.nameColorContrast',
+      )).value;
   Computed<double>? _$effectiveChatDelayComputed;
 
   @override
@@ -375,6 +533,16 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
         () => super.effectiveChatDelay,
         name: '_SettingsStoreBase.effectiveChatDelay',
       )).value;
+  Computed<List<LandscapeChatMode>>? _$switchableLandscapeChatModesComputed;
+
+  @override
+  List<LandscapeChatMode> get switchableLandscapeChatModes =>
+      (_$switchableLandscapeChatModesComputed ??=
+              Computed<List<LandscapeChatMode>>(
+                () => super.switchableLandscapeChatModes,
+                name: '_SettingsStoreBase.switchableLandscapeChatModes',
+              ))
+          .value;
 
   late final _$themeTypeAtom = Atom(
     name: '_SettingsStoreBase.themeType',
@@ -520,6 +688,28 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     });
   }
 
+  late final _$confirmExternalLinksAtom = Atom(
+    name: '_SettingsStoreBase.confirmExternalLinks',
+    context: context,
+  );
+
+  @override
+  bool get confirmExternalLinks {
+    _$confirmExternalLinksAtom.reportRead();
+    return super.confirmExternalLinks;
+  }
+
+  @override
+  set confirmExternalLinks(bool value) {
+    _$confirmExternalLinksAtom.reportWrite(
+      value,
+      super.confirmExternalLinks,
+      () {
+        super.confirmExternalLinks = value;
+      },
+    );
+  }
+
   late final _$launchUrlExternalAtom = Atom(
     name: '_SettingsStoreBase.launchUrlExternal',
     context: context,
@@ -556,6 +746,296 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
       super.mentionNotifications,
       () {
         super.mentionNotifications = value;
+      },
+    );
+  }
+
+  late final _$mutedWhisperUserIdsAtom = Atom(
+    name: '_SettingsStoreBase.mutedWhisperUserIds',
+    context: context,
+  );
+
+  @override
+  List<String> get mutedWhisperUserIds {
+    _$mutedWhisperUserIdsAtom.reportRead();
+    return super.mutedWhisperUserIds;
+  }
+
+  @override
+  set mutedWhisperUserIds(List<String> value) {
+    _$mutedWhisperUserIdsAtom.reportWrite(value, super.mutedWhisperUserIds, () {
+      super.mutedWhisperUserIds = value;
+    });
+  }
+
+  late final _$archivedWhisperUserIdsAtom = Atom(
+    name: '_SettingsStoreBase.archivedWhisperUserIds',
+    context: context,
+  );
+
+  @override
+  List<String> get archivedWhisperUserIds {
+    _$archivedWhisperUserIdsAtom.reportRead();
+    return super.archivedWhisperUserIds;
+  }
+
+  @override
+  set archivedWhisperUserIds(List<String> value) {
+    _$archivedWhisperUserIdsAtom.reportWrite(
+      value,
+      super.archivedWhisperUserIds,
+      () {
+        super.archivedWhisperUserIds = value;
+      },
+    );
+  }
+
+  late final _$clipDiscoveryAtom = Atom(
+    name: '_SettingsStoreBase.clipDiscovery',
+    context: context,
+  );
+
+  @override
+  ClipDiscovery get clipDiscovery {
+    _$clipDiscoveryAtom.reportRead();
+    return super.clipDiscovery;
+  }
+
+  @override
+  set clipDiscovery(ClipDiscovery value) {
+    _$clipDiscoveryAtom.reportWrite(value, super.clipDiscovery, () {
+      super.clipDiscovery = value;
+    });
+  }
+
+  late final _$dataSaverAtom = Atom(
+    name: '_SettingsStoreBase.dataSaver',
+    context: context,
+  );
+
+  @override
+  bool get dataSaver {
+    _$dataSaverAtom.reportRead();
+    return super.dataSaver;
+  }
+
+  @override
+  set dataSaver(bool value) {
+    _$dataSaverAtom.reportWrite(value, super.dataSaver, () {
+      super.dataSaver = value;
+    });
+  }
+
+  late final _$followedVideosSeenAtAtom = Atom(
+    name: '_SettingsStoreBase.followedVideosSeenAt',
+    context: context,
+  );
+
+  @override
+  String get followedVideosSeenAt {
+    _$followedVideosSeenAtAtom.reportRead();
+    return super.followedVideosSeenAt;
+  }
+
+  @override
+  set followedVideosSeenAt(String value) {
+    _$followedVideosSeenAtAtom.reportWrite(
+      value,
+      super.followedVideosSeenAt,
+      () {
+        super.followedVideosSeenAt = value;
+      },
+    );
+  }
+
+  late final _$pointsIntroSeenAtom = Atom(
+    name: '_SettingsStoreBase.pointsIntroSeen',
+    context: context,
+  );
+
+  @override
+  bool get pointsIntroSeen {
+    _$pointsIntroSeenAtom.reportRead();
+    return super.pointsIntroSeen;
+  }
+
+  @override
+  set pointsIntroSeen(bool value) {
+    _$pointsIntroSeenAtom.reportWrite(value, super.pointsIntroSeen, () {
+      super.pointsIntroSeen = value;
+    });
+  }
+
+  late final _$appOpensAtom = Atom(
+    name: '_SettingsStoreBase.appOpens',
+    context: context,
+  );
+
+  @override
+  int get appOpens {
+    _$appOpensAtom.reportRead();
+    return super.appOpens;
+  }
+
+  @override
+  set appOpens(int value) {
+    _$appOpensAtom.reportWrite(value, super.appOpens, () {
+      super.appOpens = value;
+    });
+  }
+
+  late final _$feedbackPromptAtOpenAtom = Atom(
+    name: '_SettingsStoreBase.feedbackPromptAtOpen',
+    context: context,
+  );
+
+  @override
+  int get feedbackPromptAtOpen {
+    _$feedbackPromptAtOpenAtom.reportRead();
+    return super.feedbackPromptAtOpen;
+  }
+
+  @override
+  set feedbackPromptAtOpen(int value) {
+    _$feedbackPromptAtOpenAtom.reportWrite(
+      value,
+      super.feedbackPromptAtOpen,
+      () {
+        super.feedbackPromptAtOpen = value;
+      },
+    );
+  }
+
+  late final _$feedbackPromptDoneAtom = Atom(
+    name: '_SettingsStoreBase.feedbackPromptDone',
+    context: context,
+  );
+
+  @override
+  bool get feedbackPromptDone {
+    _$feedbackPromptDoneAtom.reportRead();
+    return super.feedbackPromptDone;
+  }
+
+  @override
+  set feedbackPromptDone(bool value) {
+    _$feedbackPromptDoneAtom.reportWrite(value, super.feedbackPromptDone, () {
+      super.feedbackPromptDone = value;
+    });
+  }
+
+  late final _$seenNewFeaturesAtom = Atom(
+    name: '_SettingsStoreBase.seenNewFeatures',
+    context: context,
+  );
+
+  @override
+  List<String> get seenNewFeatures {
+    _$seenNewFeaturesAtom.reportRead();
+    return super.seenNewFeatures;
+  }
+
+  @override
+  set seenNewFeatures(List<String> value) {
+    _$seenNewFeaturesAtom.reportWrite(value, super.seenNewFeatures, () {
+      super.seenNewFeatures = value;
+    });
+  }
+
+  late final _$hideViewerCountAtom = Atom(
+    name: '_SettingsStoreBase.hideViewerCount',
+    context: context,
+  );
+
+  @override
+  bool get hideViewerCount {
+    _$hideViewerCountAtom.reportRead();
+    return super.hideViewerCount;
+  }
+
+  @override
+  set hideViewerCount(bool value) {
+    _$hideViewerCountAtom.reportWrite(value, super.hideViewerCount, () {
+      super.hideViewerCount = value;
+    });
+  }
+
+  late final _$streamPreviewsAtom = Atom(
+    name: '_SettingsStoreBase.streamPreviews',
+    context: context,
+  );
+
+  @override
+  bool get streamPreviews {
+    _$streamPreviewsAtom.reportRead();
+    return super.streamPreviews;
+  }
+
+  @override
+  set streamPreviews(bool value) {
+    _$streamPreviewsAtom.reportWrite(value, super.streamPreviews, () {
+      super.streamPreviews = value;
+    });
+  }
+
+  late final _$mutePreviewsAtom = Atom(
+    name: '_SettingsStoreBase.mutePreviews',
+    context: context,
+  );
+
+  @override
+  bool get mutePreviews {
+    _$mutePreviewsAtom.reportRead();
+    return super.mutePreviews;
+  }
+
+  @override
+  set mutePreviews(bool value) {
+    _$mutePreviewsAtom.reportWrite(value, super.mutePreviews, () {
+      super.mutePreviews = value;
+    });
+  }
+
+  late final _$alertsOverLandscapeVideoAtom = Atom(
+    name: '_SettingsStoreBase.alertsOverLandscapeVideo',
+    context: context,
+  );
+
+  @override
+  bool get alertsOverLandscapeVideo {
+    _$alertsOverLandscapeVideoAtom.reportRead();
+    return super.alertsOverLandscapeVideo;
+  }
+
+  @override
+  set alertsOverLandscapeVideo(bool value) {
+    _$alertsOverLandscapeVideoAtom.reportWrite(
+      value,
+      super.alertsOverLandscapeVideo,
+      () {
+        super.alertsOverLandscapeVideo = value;
+      },
+    );
+  }
+
+  late final _$notInterestedChannelsAtom = Atom(
+    name: '_SettingsStoreBase.notInterestedChannels',
+    context: context,
+  );
+
+  @override
+  Map<String, String> get notInterestedChannels {
+    _$notInterestedChannelsAtom.reportRead();
+    return super.notInterestedChannels;
+  }
+
+  @override
+  set notInterestedChannels(Map<String, String> value) {
+    _$notInterestedChannelsAtom.reportWrite(
+      value,
+      super.notInterestedChannels,
+      () {
+        super.notInterestedChannels = value;
       },
     );
   }
@@ -600,21 +1080,39 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     );
   }
 
-  late final _$showVideoAtom = Atom(
-    name: '_SettingsStoreBase.showVideo',
+  late final _$savedShowVideoAtom = Atom(
+    name: '_SettingsStoreBase.savedShowVideo',
     context: context,
   );
 
   @override
-  bool get showVideo {
-    _$showVideoAtom.reportRead();
-    return super.showVideo;
+  bool get savedShowVideo {
+    _$savedShowVideoAtom.reportRead();
+    return super.savedShowVideo;
   }
 
   @override
-  set showVideo(bool value) {
-    _$showVideoAtom.reportWrite(value, super.showVideo, () {
-      super.showVideo = value;
+  set savedShowVideo(bool value) {
+    _$savedShowVideoAtom.reportWrite(value, super.savedShowVideo, () {
+      super.savedShowVideo = value;
+    });
+  }
+
+  late final _$chatOnlyForPageAtom = Atom(
+    name: '_SettingsStoreBase.chatOnlyForPage',
+    context: context,
+  );
+
+  @override
+  bool get chatOnlyForPage {
+    _$chatOnlyForPageAtom.reportRead();
+    return super.chatOnlyForPage;
+  }
+
+  @override
+  set chatOnlyForPage(bool value) {
+    _$chatOnlyForPageAtom.reportWrite(value, super.chatOnlyForPage, () {
+      super.chatOnlyForPage = value;
     });
   }
 
@@ -726,6 +1224,24 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     });
   }
 
+  late final _$portraitChatHeightAtom = Atom(
+    name: '_SettingsStoreBase.portraitChatHeight',
+    context: context,
+  );
+
+  @override
+  PortraitChatHeight get portraitChatHeight {
+    _$portraitChatHeightAtom.reportRead();
+    return super.portraitChatHeight;
+  }
+
+  @override
+  set portraitChatHeight(PortraitChatHeight value) {
+    _$portraitChatHeightAtom.reportWrite(value, super.portraitChatHeight, () {
+      super.portraitChatHeight = value;
+    });
+  }
+
   late final _$defaultToHighestQualityAtom = Atom(
     name: '_SettingsStoreBase.defaultToHighestQuality',
     context: context,
@@ -800,6 +1316,50 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     _$backgroundAudioAtom.reportWrite(value, super.backgroundAudio, () {
       super.backgroundAudio = value;
     });
+  }
+
+  late final _$backgroundAudioHeadphonesOnlyAtom = Atom(
+    name: '_SettingsStoreBase.backgroundAudioHeadphonesOnly',
+    context: context,
+  );
+
+  @override
+  bool get backgroundAudioHeadphonesOnly {
+    _$backgroundAudioHeadphonesOnlyAtom.reportRead();
+    return super.backgroundAudioHeadphonesOnly;
+  }
+
+  @override
+  set backgroundAudioHeadphonesOnly(bool value) {
+    _$backgroundAudioHeadphonesOnlyAtom.reportWrite(
+      value,
+      super.backgroundAudioHeadphonesOnly,
+      () {
+        super.backgroundAudioHeadphonesOnly = value;
+      },
+    );
+  }
+
+  late final _$autoPictureInPictureAtom = Atom(
+    name: '_SettingsStoreBase.autoPictureInPicture',
+    context: context,
+  );
+
+  @override
+  bool get autoPictureInPicture {
+    _$autoPictureInPictureAtom.reportRead();
+    return super.autoPictureInPicture;
+  }
+
+  @override
+  set autoPictureInPicture(bool value) {
+    _$autoPictureInPictureAtom.reportWrite(
+      value,
+      super.autoPictureInPicture,
+      () {
+        super.autoPictureInPicture = value;
+      },
+    );
   }
 
   late final _$playerEngineAtom = Atom(
@@ -1188,6 +1748,46 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     });
   }
 
+  late final _$readableNameColorsAtom = Atom(
+    name: '_SettingsStoreBase.readableNameColors',
+    context: context,
+  );
+
+  @override
+  bool get readableNameColors {
+    _$readableNameColorsAtom.reportRead();
+    return super.readableNameColors;
+  }
+
+  @override
+  set readableNameColors(bool value) {
+    _$readableNameColorsAtom.reportWrite(value, super.readableNameColors, () {
+      super.readableNameColors = value;
+    });
+  }
+
+  late final _$increaseChatContrastAtom = Atom(
+    name: '_SettingsStoreBase.increaseChatContrast',
+    context: context,
+  );
+
+  @override
+  bool get increaseChatContrast {
+    _$increaseChatContrastAtom.reportRead();
+    return super.increaseChatContrast;
+  }
+
+  @override
+  set increaseChatContrast(bool value) {
+    _$increaseChatContrastAtom.reportWrite(
+      value,
+      super.increaseChatContrast,
+      () {
+        super.increaseChatContrast = value;
+      },
+    );
+  }
+
   late final _$autoSyncChatDelayAtom = Atom(
     name: '_SettingsStoreBase.autoSyncChatDelay',
     context: context,
@@ -1221,6 +1821,24 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
   set chatDelay(double value) {
     _$chatDelayAtom.reportWrite(value, super.chatDelay, () {
       super.chatDelay = value;
+    });
+  }
+
+  late final _$chatDelayMarginAtom = Atom(
+    name: '_SettingsStoreBase.chatDelayMargin',
+    context: context,
+  );
+
+  @override
+  double get chatDelayMargin {
+    _$chatDelayMarginAtom.reportRead();
+    return super.chatDelayMargin;
+  }
+
+  @override
+  set chatDelayMargin(double value) {
+    _$chatDelayMarginAtom.reportWrite(value, super.chatDelayMargin, () {
+      super.chatDelayMargin = value;
     });
   }
 
@@ -1297,6 +1915,100 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
   set collapseGiftBombs(bool value) {
     _$collapseGiftBombsAtom.reportWrite(value, super.collapseGiftBombs, () {
       super.collapseGiftBombs = value;
+    });
+  }
+
+  late final _$hideGiftSubNoticesAtom = Atom(
+    name: '_SettingsStoreBase.hideGiftSubNotices',
+    context: context,
+  );
+
+  @override
+  bool get hideGiftSubNotices {
+    _$hideGiftSubNoticesAtom.reportRead();
+    return super.hideGiftSubNotices;
+  }
+
+  @override
+  set hideGiftSubNotices(bool value) {
+    _$hideGiftSubNoticesAtom.reportWrite(value, super.hideGiftSubNotices, () {
+      super.hideGiftSubNotices = value;
+    });
+  }
+
+  late final _$hideGiftCountAtom = Atom(
+    name: '_SettingsStoreBase.hideGiftCount',
+    context: context,
+  );
+
+  @override
+  bool get hideGiftCount {
+    _$hideGiftCountAtom.reportRead();
+    return super.hideGiftCount;
+  }
+
+  @override
+  set hideGiftCount(bool value) {
+    _$hideGiftCountAtom.reportWrite(value, super.hideGiftCount, () {
+      super.hideGiftCount = value;
+    });
+  }
+
+  late final _$chatBubbleEventsAtom = Atom(
+    name: '_SettingsStoreBase.chatBubbleEvents',
+    context: context,
+  );
+
+  @override
+  List<String> get chatBubbleEvents {
+    _$chatBubbleEventsAtom.reportRead();
+    return super.chatBubbleEvents;
+  }
+
+  @override
+  set chatBubbleEvents(List<String> value) {
+    _$chatBubbleEventsAtom.reportWrite(value, super.chatBubbleEvents, () {
+      super.chatBubbleEvents = value;
+    });
+  }
+
+  late final _$noticesHiddenChannelIdsAtom = Atom(
+    name: '_SettingsStoreBase.noticesHiddenChannelIds',
+    context: context,
+  );
+
+  @override
+  List<String> get noticesHiddenChannelIds {
+    _$noticesHiddenChannelIdsAtom.reportRead();
+    return super.noticesHiddenChannelIds;
+  }
+
+  @override
+  set noticesHiddenChannelIds(List<String> value) {
+    _$noticesHiddenChannelIdsAtom.reportWrite(
+      value,
+      super.noticesHiddenChannelIds,
+      () {
+        super.noticesHiddenChannelIds = value;
+      },
+    );
+  }
+
+  late final _$hiddenChannelIdsAtom = Atom(
+    name: '_SettingsStoreBase.hiddenChannelIds',
+    context: context,
+  );
+
+  @override
+  List<String> get hiddenChannelIds {
+    _$hiddenChannelIdsAtom.reportRead();
+    return super.hiddenChannelIds;
+  }
+
+  @override
+  set hiddenChannelIds(List<String> value) {
+    _$hiddenChannelIdsAtom.reportWrite(value, super.hiddenChannelIds, () {
+      super.hiddenChannelIds = value;
     });
   }
 
@@ -1478,6 +2190,42 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     });
   }
 
+  late final _$overlayChatTopAtom = Atom(
+    name: '_SettingsStoreBase.overlayChatTop',
+    context: context,
+  );
+
+  @override
+  double get overlayChatTop {
+    _$overlayChatTopAtom.reportRead();
+    return super.overlayChatTop;
+  }
+
+  @override
+  set overlayChatTop(double value) {
+    _$overlayChatTopAtom.reportWrite(value, super.overlayChatTop, () {
+      super.overlayChatTop = value;
+    });
+  }
+
+  late final _$overlayChatHeightAtom = Atom(
+    name: '_SettingsStoreBase.overlayChatHeight',
+    context: context,
+  );
+
+  @override
+  double get overlayChatHeight {
+    _$overlayChatHeightAtom.reportRead();
+    return super.overlayChatHeight;
+  }
+
+  @override
+  set overlayChatHeight(double value) {
+    _$overlayChatHeightAtom.reportWrite(value, super.overlayChatHeight, () {
+      super.overlayChatHeight = value;
+    });
+  }
+
   late final _$fullScreenChatOverlayOpacityAtom = Atom(
     name: '_SettingsStoreBase.fullScreenChatOverlayOpacity',
     context: context,
@@ -1498,6 +2246,68 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
         super.fullScreenChatOverlayOpacity = value;
       },
     );
+  }
+
+  late final _$tapToCloseOverlayChatAtom = Atom(
+    name: '_SettingsStoreBase.tapToCloseOverlayChat',
+    context: context,
+  );
+
+  @override
+  bool get tapToCloseOverlayChat {
+    _$tapToCloseOverlayChatAtom.reportRead();
+    return super.tapToCloseOverlayChat;
+  }
+
+  @override
+  set tapToCloseOverlayChat(bool value) {
+    _$tapToCloseOverlayChatAtom.reportWrite(
+      value,
+      super.tapToCloseOverlayChat,
+      () {
+        super.tapToCloseOverlayChat = value;
+      },
+    );
+  }
+
+  late final _$showModActionsInChatAtom = Atom(
+    name: '_SettingsStoreBase.showModActionsInChat',
+    context: context,
+  );
+
+  @override
+  bool get showModActionsInChat {
+    _$showModActionsInChatAtom.reportRead();
+    return super.showModActionsInChat;
+  }
+
+  @override
+  set showModActionsInChat(bool value) {
+    _$showModActionsInChatAtom.reportWrite(
+      value,
+      super.showModActionsInChat,
+      () {
+        super.showModActionsInChat = value;
+      },
+    );
+  }
+
+  late final _$landscapeChatModesAtom = Atom(
+    name: '_SettingsStoreBase.landscapeChatModes',
+    context: context,
+  );
+
+  @override
+  List<LandscapeChatMode> get landscapeChatModes {
+    _$landscapeChatModesAtom.reportRead();
+    return super.landscapeChatModes;
+  }
+
+  @override
+  set landscapeChatModes(List<LandscapeChatMode> value) {
+    _$landscapeChatModesAtom.reportWrite(value, super.landscapeChatModes, () {
+      super.landscapeChatModes = value;
+    });
   }
 
   late final _$autocompleteAtom = Atom(
@@ -1642,6 +2452,126 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     _$showFFZBadgesAtom.reportWrite(value, super.showFFZBadges, () {
       super.showFFZBadges = value;
     });
+  }
+
+  late final _$show7TVBadgesAtom = Atom(
+    name: '_SettingsStoreBase.show7TVBadges',
+    context: context,
+  );
+
+  @override
+  bool get show7TVBadges {
+    _$show7TVBadgesAtom.reportRead();
+    return super.show7TVBadges;
+  }
+
+  @override
+  set show7TVBadges(bool value) {
+    _$show7TVBadgesAtom.reportWrite(value, super.show7TVBadges, () {
+      super.show7TVBadges = value;
+    });
+  }
+
+  late final _$show7TVPaintsAtom = Atom(
+    name: '_SettingsStoreBase.show7TVPaints',
+    context: context,
+  );
+
+  @override
+  bool get show7TVPaints {
+    _$show7TVPaintsAtom.reportRead();
+    return super.show7TVPaints;
+  }
+
+  @override
+  set show7TVPaints(bool value) {
+    _$show7TVPaintsAtom.reportWrite(value, super.show7TVPaints, () {
+      super.show7TVPaints = value;
+    });
+  }
+
+  late final _$show7TVPersonalEmotesAtom = Atom(
+    name: '_SettingsStoreBase.show7TVPersonalEmotes',
+    context: context,
+  );
+
+  @override
+  bool get show7TVPersonalEmotes {
+    _$show7TVPersonalEmotesAtom.reportRead();
+    return super.show7TVPersonalEmotes;
+  }
+
+  @override
+  set show7TVPersonalEmotes(bool value) {
+    _$show7TVPersonalEmotesAtom.reportWrite(
+      value,
+      super.show7TVPersonalEmotes,
+      () {
+        super.show7TVPersonalEmotes = value;
+      },
+    );
+  }
+
+  late final _$showBTTVPersonalEmotesAtom = Atom(
+    name: '_SettingsStoreBase.showBTTVPersonalEmotes',
+    context: context,
+  );
+
+  @override
+  bool get showBTTVPersonalEmotes {
+    _$showBTTVPersonalEmotesAtom.reportRead();
+    return super.showBTTVPersonalEmotes;
+  }
+
+  @override
+  set showBTTVPersonalEmotes(bool value) {
+    _$showBTTVPersonalEmotesAtom.reportWrite(
+      value,
+      super.showBTTVPersonalEmotes,
+      () {
+        super.showBTTVPersonalEmotes = value;
+      },
+    );
+  }
+
+  late final _$showFFZRoomBadgesAtom = Atom(
+    name: '_SettingsStoreBase.showFFZRoomBadges',
+    context: context,
+  );
+
+  @override
+  bool get showFFZRoomBadges {
+    _$showFFZRoomBadgesAtom.reportRead();
+    return super.showFFZRoomBadges;
+  }
+
+  @override
+  set showFFZRoomBadges(bool value) {
+    _$showFFZRoomBadgesAtom.reportWrite(value, super.showFFZRoomBadges, () {
+      super.showFFZRoomBadges = value;
+    });
+  }
+
+  late final _$showEmoteChangeNoticesAtom = Atom(
+    name: '_SettingsStoreBase.showEmoteChangeNotices',
+    context: context,
+  );
+
+  @override
+  bool get showEmoteChangeNotices {
+    _$showEmoteChangeNoticesAtom.reportRead();
+    return super.showEmoteChangeNotices;
+  }
+
+  @override
+  set showEmoteChangeNotices(bool value) {
+    _$showEmoteChangeNoticesAtom.reportWrite(
+      value,
+      super.showEmoteChangeNotices,
+      () {
+        super.showEmoteChangeNotices = value;
+      },
+    );
   }
 
   late final _$showRecentMessagesAtom = Atom(
@@ -1934,10 +2864,86 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     });
   }
 
+  late final _$animatedEmotesCalloutShownAtom = Atom(
+    name: '_SettingsStoreBase.animatedEmotesCalloutShown',
+    context: context,
+  );
+
+  @override
+  bool get animatedEmotesCalloutShown {
+    _$animatedEmotesCalloutShownAtom.reportRead();
+    return super.animatedEmotesCalloutShown;
+  }
+
+  @override
+  set animatedEmotesCalloutShown(bool value) {
+    _$animatedEmotesCalloutShownAtom.reportWrite(
+      value,
+      super.animatedEmotesCalloutShown,
+      () {
+        super.animatedEmotesCalloutShown = value;
+      },
+    );
+  }
+
+  late final _$hiddenPinnedChatIdsAtom = Atom(
+    name: '_SettingsStoreBase.hiddenPinnedChatIds',
+    context: context,
+  );
+
+  @override
+  List<String> get hiddenPinnedChatIds {
+    _$hiddenPinnedChatIdsAtom.reportRead();
+    return super.hiddenPinnedChatIds;
+  }
+
+  @override
+  set hiddenPinnedChatIds(List<String> value) {
+    _$hiddenPinnedChatIdsAtom.reportWrite(value, super.hiddenPinnedChatIds, () {
+      super.hiddenPinnedChatIds = value;
+    });
+  }
+
   late final _$_SettingsStoreBaseActionController = ActionController(
     name: '_SettingsStoreBase',
     context: context,
   );
+
+  @override
+  void markFeatureSeen(String id) {
+    final _$actionInfo = _$_SettingsStoreBaseActionController.startAction(
+      name: '_SettingsStoreBase.markFeatureSeen',
+    );
+    try {
+      return super.markFeatureSeen(id);
+    } finally {
+      _$_SettingsStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void markNotInterested(String userId, String name) {
+    final _$actionInfo = _$_SettingsStoreBaseActionController.startAction(
+      name: '_SettingsStoreBase.markNotInterested',
+    );
+    try {
+      return super.markNotInterested(userId, name);
+    } finally {
+      _$_SettingsStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void clearNotInterested(String userId) {
+    final _$actionInfo = _$_SettingsStoreBaseActionController.startAction(
+      name: '_SettingsStoreBase.clearNotInterested',
+    );
+    try {
+      return super.clearNotInterested(userId);
+    } finally {
+      _$_SettingsStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
 
   @override
   void chooseLanguage(AppLanguage language) {
@@ -1976,6 +2982,30 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
   }
 
   @override
+  void setLandscapeChatMode(LandscapeChatMode mode, {required bool on}) {
+    final _$actionInfo = _$_SettingsStoreBaseActionController.startAction(
+      name: '_SettingsStoreBase.setLandscapeChatMode',
+    );
+    try {
+      return super.setLandscapeChatMode(mode, on: on);
+    } finally {
+      _$_SettingsStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void showLandscapeChatMode(LandscapeChatMode mode) {
+    final _$actionInfo = _$_SettingsStoreBaseActionController.startAction(
+      name: '_SettingsStoreBase.showLandscapeChatMode',
+    );
+    try {
+      return super.showLandscapeChatMode(mode);
+    } finally {
+      _$_SettingsStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
   void resetChatSettings() {
     final _$actionInfo = _$_SettingsStoreBaseActionController.startAction(
       name: '_SettingsStoreBase.resetChatSettings',
@@ -1994,6 +3024,18 @@ mixin _$SettingsStore on _SettingsStoreBase, Store {
     );
     try {
       return super.resetOtherSettings();
+    } finally {
+      _$_SettingsStoreBaseActionController.endAction(_$actionInfo);
+    }
+  }
+
+  @override
+  void hidePinnedChat(String pinId) {
+    final _$actionInfo = _$_SettingsStoreBaseActionController.startAction(
+      name: '_SettingsStoreBase.hidePinnedChat',
+    );
+    try {
+      return super.hidePinnedChat(pinId);
     } finally {
       _$_SettingsStoreBaseActionController.endAction(_$actionInfo);
     }
@@ -2034,21 +3076,41 @@ startTab: ${startTab},
 followedSort: ${followedSort},
 streamLanguage: ${streamLanguage},
 hiddenContentLabels: ${hiddenContentLabels},
+confirmExternalLinks: ${confirmExternalLinks},
 launchUrlExternal: ${launchUrlExternal},
 mentionNotifications: ${mentionNotifications},
+mutedWhisperUserIds: ${mutedWhisperUserIds},
+archivedWhisperUserIds: ${archivedWhisperUserIds},
+clipDiscovery: ${clipDiscovery},
+dataSaver: ${dataSaver},
+followedVideosSeenAt: ${followedVideosSeenAt},
+pointsIntroSeen: ${pointsIntroSeen},
+appOpens: ${appOpens},
+feedbackPromptAtOpen: ${feedbackPromptAtOpen},
+feedbackPromptDone: ${feedbackPromptDone},
+seenNewFeatures: ${seenNewFeatures},
+hideViewerCount: ${hideViewerCount},
+streamPreviews: ${streamPreviews},
+mutePreviews: ${mutePreviews},
+alertsOverLandscapeVideo: ${alertsOverLandscapeVideo},
+notInterestedChannels: ${notInterestedChannels},
 appLanguage: ${appLanguage},
 languagePromptVersion: ${languagePromptVersion},
-showVideo: ${showVideo},
+savedShowVideo: ${savedShowVideo},
+chatOnlyForPage: ${chatOnlyForPage},
 warnMatureContent: ${warnMatureContent},
 showCaptions: ${showCaptions},
 captionSize: ${captionSize},
 captionBackground: ${captionBackground},
 captionLanguage: ${captionLanguage},
 portraitVideoScale: ${portraitVideoScale},
+portraitChatHeight: ${portraitChatHeight},
 defaultToHighestQuality: ${defaultToHighestQuality},
 useTextureRendering: ${useTextureRendering},
 keepScreenAwake: ${keepScreenAwake},
 backgroundAudio: ${backgroundAudio},
+backgroundAudioHeadphonesOnly: ${backgroundAudioHeadphonesOnly},
+autoPictureInPicture: ${autoPictureInPicture},
 playerEngine: ${playerEngine},
 liveCatchUpMode: ${liveCatchUpMode},
 bufferProfile: ${bufferProfile},
@@ -2070,12 +3132,20 @@ showLinkPreviews: ${showLinkPreviews},
 showModerationNotices: ${showModerationNotices},
 showChatMessageDividers: ${showChatMessageDividers},
 timestampType: ${timestampType},
+readableNameColors: ${readableNameColors},
+increaseChatContrast: ${increaseChatContrast},
 autoSyncChatDelay: ${autoSyncChatDelay},
 chatDelay: ${chatDelay},
+chatDelayMargin: ${chatDelayMargin},
 syncedChatDelay: ${syncedChatDelay},
 highlightFirstTimeChatter: ${highlightFirstTimeChatter},
 showUserNotices: ${showUserNotices},
 collapseGiftBombs: ${collapseGiftBombs},
+hideGiftSubNotices: ${hideGiftSubNotices},
+hideGiftCount: ${hideGiftCount},
+chatBubbleEvents: ${chatBubbleEvents},
+noticesHiddenChannelIds: ${noticesHiddenChannelIds},
+hiddenChannelIds: ${hiddenChannelIds},
 showHypeTrain: ${showHypeTrain},
 showCommunityHighlights: ${showCommunityHighlights},
 showCelebrations: ${showCelebrations},
@@ -2085,7 +3155,12 @@ landscapeChatLeftSide: ${landscapeChatLeftSide},
 landscapeForceVerticalChat: ${landscapeForceVerticalChat},
 landscapeCutout: ${landscapeCutout},
 chatWidth: ${chatWidth},
+overlayChatTop: ${overlayChatTop},
+overlayChatHeight: ${overlayChatHeight},
 fullScreenChatOverlayOpacity: ${fullScreenChatOverlayOpacity},
+tapToCloseOverlayChat: ${tapToCloseOverlayChat},
+showModActionsInChat: ${showModActionsInChat},
+landscapeChatModes: ${landscapeChatModes},
 autocomplete: ${autocomplete},
 showTwitchEmotes: ${showTwitchEmotes},
 showTwitchBadges: ${showTwitchBadges},
@@ -2094,6 +3169,12 @@ showBTTVEmotes: ${showBTTVEmotes},
 showBTTVBadges: ${showBTTVBadges},
 showFFZEmotes: ${showFFZEmotes},
 showFFZBadges: ${showFFZBadges},
+show7TVBadges: ${show7TVBadges},
+show7TVPaints: ${show7TVPaints},
+show7TVPersonalEmotes: ${show7TVPersonalEmotes},
+showBTTVPersonalEmotes: ${showBTTVPersonalEmotes},
+showFFZRoomBadges: ${showFFZRoomBadges},
+showEmoteChangeNotices: ${showEmoteChangeNotices},
 showRecentMessages: ${showRecentMessages},
 persistChatTabs: ${persistChatTabs},
 secondaryTabs: ${secondaryTabs},
@@ -2109,7 +3190,11 @@ telemetryConsentVersion: ${telemetryConsentVersion},
 fullScreen: ${fullScreen},
 fullScreenChatOverlay: ${fullScreenChatOverlay},
 pinnedChannelIds: ${pinnedChannelIds},
-effectiveChatDelay: ${effectiveChatDelay}
+animatedEmotesCalloutShown: ${animatedEmotesCalloutShown},
+hiddenPinnedChatIds: ${hiddenPinnedChatIds},
+nameColorContrast: ${nameColorContrast},
+effectiveChatDelay: ${effectiveChatDelay},
+switchableLandscapeChatModes: ${switchableLandscapeChatModes}
     ''';
   }
 }

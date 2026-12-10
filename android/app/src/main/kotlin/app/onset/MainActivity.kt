@@ -2,6 +2,7 @@ package app.onset
 
 import android.annotation.TargetApi
 import android.app.LocaleManager
+import android.app.Notification
 import android.content.Intent
 import android.content.res.Resources
 import android.os.Build
@@ -23,6 +24,8 @@ class MainActivity : PipCallbackHelperActivityWrapper() {
     private var twitchCookies: TwitchCookies? = null
     private var apkInstaller: ApkInstaller? = null
     private var network: NetworkBridge? = null
+    private var cast: CastBridge? = null
+    private var floatingPlayer: FloatingPlayerBridge? = null
 
     /** Whether this activity is the first of a fresh process (read by the
      * launch intro): set before the Flutter engine is configured. */
@@ -32,6 +35,8 @@ class MainActivity : PipCallbackHelperActivityWrapper() {
     private var fromLauncher = false
 
     private var launchChannel: MethodChannel? = null
+    private var notificationSettingsChannel: MethodChannel? = null
+    private var openNotificationSettingsOnLaunch = false
     private var localeChannel: MethodChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,6 +46,7 @@ class MainActivity : PipCallbackHelperActivityWrapper() {
         processStarted = true
         fromLauncher = intent?.action == Intent.ACTION_MAIN &&
             intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true
+        openNotificationSettingsOnLaunch = asksForNotificationSettings(intent)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // The Flutter intro starts from the splash's own frame (the launch
             // tile on the ONSET ground): no system exit fade, and the splash
@@ -48,8 +54,19 @@ class MainActivity : PipCallbackHelperActivityWrapper() {
             splashScreen.setOnExitAnimationListener { handOverSplash(it) }
         }
         super.onCreate(savedInstanceState)
-        preferSmoothRefreshRate()
+        runCatching { preferSmoothRefreshRate() }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (asksForNotificationSettings(intent)) {
+            notificationSettingsChannel?.invokeMethod("open", null)
+        }
+    }
+
+    private fun asksForNotificationSettings(intent: Intent?): Boolean =
+        intent?.action == Intent.ACTION_MAIN &&
+            intent?.hasCategory(Notification.INTENT_CATEGORY_NOTIFICATION_PREFERENCES) == true
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -73,6 +90,10 @@ class MainActivity : PipCallbackHelperActivityWrapper() {
         // Whether the network costs data (the "Wi-Fi Only" autoplay setting).
         network = NetworkBridge(applicationContext, messenger)
 
+        cast = CastBridge(applicationContext, messenger)
+
+        floatingPlayer = FloatingPlayerBridge(this, messenger)
+
         // The app's language in the system's per-app language settings
         // (Android 13+): `set(tag)` ("" for the device's) when the viewer
         // picks one in the app, `get()` to adopt one picked in the system,
@@ -91,6 +112,18 @@ class MainActivity : PipCallbackHelperActivityWrapper() {
                 }
             }
         }
+
+        notificationSettingsChannel =
+            MethodChannel(messenger, "onset/notification-settings").apply {
+                setMethodCallHandler { call, result ->
+                    if (call.method == "consumeLaunch") {
+                        result.success(openNotificationSettingsOnLaunch)
+                        openNotificationSettingsOnLaunch = false
+                    } else {
+                        result.notImplemented()
+                    }
+                }
+            }
 
         // How this launch started, for the launch intro. The splash (before
         // and from Android 12) shows the launch tile.
@@ -200,18 +233,23 @@ class MainActivity : PipCallbackHelperActivityWrapper() {
         audioFocus = null
         network?.dispose()
         network = null
+        cast?.dispose()
+        cast = null
+        floatingPlayer?.dispose()
+        floatingPlayer = null
+        textureManager?.dispose()
+        textureManager = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
     /**
-     * On a large screen (smallest width ≥ 600 dp), asks for a smoother refresh
+     * On every device, asks for the smoothest refresh
      * rate at the current resolution: some OEM skins (HyperOS) keep apps they
      * do not list at 60 Hz. A multiple of 60 Hz (120 Hz) wins over a faster
      * odd rate (144 Hz), so 30 and 60 fps streams keep an even frame cadence.
-     * Never lowers the current rate, and leaves phones to the system.
+     * Never lowers the current rate.
      */
     private fun preferSmoothRefreshRate() {
-        if (resources.configuration.smallestScreenWidthDp < 600) return
         val display: Display = (
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 display

@@ -7,30 +7,40 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:intl/intl.dart';
+import 'package:onset/apis/twitch_community_service.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/l10n/enum_labels.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/badges.dart';
 import 'package:onset/models/chat_gif.dart';
 import 'package:onset/models/cheermote.dart';
+import 'package:onset/models/emote_traits.dart';
 import 'package:onset/models/emotes.dart';
 import 'package:onset/models/raid_arrival.dart';
+import 'package:onset/models/report.dart';
+import 'package:onset/models/third_party_cosmetics.dart';
 import 'package:onset/models/user.dart';
 import 'package:onset/models/user_notice.dart';
 import 'package:onset/models/user_notice_text.dart';
 import 'package:onset/screens/channel/chat/chat_filters.dart';
 import 'package:onset/screens/channel/chat/stores/chat_assets_store.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_gif_image.dart';
+import 'package:onset/screens/channel/chat/widgets/ffz_modified_emote.dart';
+import 'package:onset/screens/channel/chat/widgets/painted_name.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/services/cache_manager.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/common_utils.dart' as utils;
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/image_size.dart';
 import 'package:onset/utils/link_router.dart';
+import 'package:onset/utils/twitch_report.dart';
 import 'package:onset/widgets/onset_cached_network_image.dart';
 import 'package:onset/widgets/onset_photo_view_dialog.dart';
+import 'package:onset/widgets/report/report_sheet.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
+import 'package:provider/provider.dart';
 
 // Constants for IRC message rendering
 const String _ircActionPrefix = '\x01';
@@ -56,6 +66,8 @@ const kDeletedUserDisplayName = 'Deleted user';
 
 /// The object representation of a Twitch IRC message.
 class IRCMessage {
+  static final _timeFormats = <(String, bool), DateFormat>{};
+
   final String raw;
   Command command;
   final Map<String, String> tags;
@@ -211,6 +223,7 @@ class IRCMessage {
   List<NoticeSegment>? _noticeText;
   String? _noticeTextChannel;
   String? _noticeTextLanguage;
+  bool? _noticeTextShowsGiftCount;
 
   /// The notice's sentence in [l]'s language (the one on screen by
   /// default), worded on first use and kept for as long as [channelName]
@@ -220,16 +233,24 @@ class IRCMessage {
   List<NoticeSegment> noticeText({
     required String channelName,
     AppLocalizations? l,
+    bool showGiftCount = true,
   }) {
     final notice = this.notice;
     if (notice == null) return const [];
     final words = l ?? L10n.current;
     if (_noticeText == null ||
         _noticeTextChannel != channelName ||
-        _noticeTextLanguage != words.localeName) {
-      _noticeText = userNoticeText(notice, channelName: channelName, l: words);
+        _noticeTextLanguage != words.localeName ||
+        _noticeTextShowsGiftCount != showGiftCount) {
+      _noticeText = userNoticeText(
+        notice,
+        channelName: channelName,
+        l: words,
+        showGiftCount: showGiftCount,
+      );
       _noticeTextChannel = channelName;
       _noticeTextLanguage = words.localeName;
+      _noticeTextShowsGiftCount = showGiftCount;
     }
     return _noticeText!;
   }
@@ -354,9 +375,12 @@ class IRCMessage {
         tags['tmi-sent-ts'] ?? DateTime.now().millisecondsSinceEpoch.toString();
     final parsedTime = DateTime.fromMillisecondsSinceEpoch(int.parse(time));
 
-    final timeText = timestamp == TimestampType.twentyFour
-        ? '${DateFormat.Hm().format(parsedTime)} '
-        : '${DateFormat('h:mm').format(parsedTime)} ';
+    final twentyFour = timestamp == TimestampType.twentyFour;
+    final format = _timeFormats.putIfAbsent((
+      Intl.getCurrentLocale(),
+      twentyFour,
+    ), () => twentyFour ? DateFormat.Hm() : DateFormat('h:mm'));
+    final timeText = '${format.format(parsedTime)} ';
 
     span.add(
       TextSpan(
@@ -422,6 +446,7 @@ class IRCMessage {
             child: CachedNetworkImage(
               cacheManager: CustomCacheManager.instance,
               imageUrl: sourceChannelUser.profileImageUrl,
+              memCacheWidth: decodeSize(context, badgeSize),
               imageBuilder: (context, imageProvider) => Container(
                 width: badgeSize,
                 height: badgeSize,
@@ -460,6 +485,24 @@ class IRCMessage {
     }
   }
 
+  BadgeOrigin _badgeOrigin(
+    Map<String, UserTwitch>? channels,
+    String? currentChannelId,
+  ) {
+    final source = tags['source-room-id'];
+    final here = currentChannelId ?? tags['room-id'];
+    if (source == null || source == here) {
+      return (elsewhere: false, channel: null);
+    }
+    final user = channels?[source];
+    return (
+      elsewhere: true,
+      channel: user == null
+          ? null
+          : utils.getReadableName(user.displayName, user.login),
+    );
+  }
+
   /// Adds all user badges (Twitch, FFZ, BTTV, 7TV) to the span
   bool _addUserBadges(
     BuildContext context,
@@ -468,15 +511,19 @@ class IRCMessage {
     double badgeSize,
     bool launchExternal,
     bool isHistorical,
+    BadgeOrigin origin,
   ) {
     var skipBot = false;
     final twitchBadgeToObject = assetsStore.twitchBadgesToObject;
     final ffzUserToBadges = assetsStore.userToFFZBadges;
     final sevenTVUserToBadges = assetsStore.userTo7TVBadges;
     final bttvUserToBadge = assetsStore.userToBTTVBadges;
-    final ffzRoomInfo = assetsStore.ffzRoomInfo;
+    final ffzRoomInfo = assetsStore.ffzRoomBadges;
 
-    final ffzUserBadges = ffzUserToBadges[tags['user-id']];
+    final ffzUserBadges = _mergeBadges(
+      ffzUserToBadges[tags['user-id']],
+      assetsStore.ffzRoomBadgesFor(tags['user-id']),
+    );
     final twitchBadges = tags['badges']?.split(',');
 
     // Add Twitch badges
@@ -520,6 +567,8 @@ class IRCMessage {
                 size: badgeSize,
                 backgroundColor: context.onsetColors.subOnly,
                 launchExternal: launchExternal,
+                explainerKind: twitchBadgeExplainerKind(badge),
+                origin: origin,
               ),
             );
             span.add(const TextSpan(text: ' '));
@@ -546,6 +595,8 @@ class IRCMessage {
               badge: newBadge,
               size: badgeSize,
               launchExternal: launchExternal,
+              explainerKind: twitchBadgeExplainerKind(badge),
+              origin: origin,
             ),
           );
           span.add(const TextSpan(text: ' '));
@@ -627,26 +678,60 @@ class IRCMessage {
     List<InlineSpan> span,
     BuildContext context,
     void Function()? onTapName,
-  ) {
+    double? nameContrast, {
+    NamePaint? paint,
+    TextStyle? style,
+  }) {
     var color = Color(
       int.parse((tags['color'] ?? '#868686').replaceFirst('#', '0xFF')),
     );
 
-    // Adjust color for theme contrast using the common utility
-    color = utils.adjustChatNameColor(context, color);
+    if (nameContrast != null) {
+      color = utils.adjustChatNameColor(
+        context,
+        color,
+        targetContrast: nameContrast,
+      );
+    }
 
     final displayName = tags['display-name']!;
-    span.add(
-      TextSpan(
-        text: isFromDeletedUser
-            ? shownDisplayName(context.l10n)
-            : user != null
-            ? utils.getReadableName(displayName, user!)
-            : displayName,
-        style: TextStyle(color: color, fontWeight: FontWeight.bold),
-        recognizer: TapGestureRecognizer()..onTap = onTapName,
-      ),
-    );
+    final shownName = isFromDeletedUser
+        ? shownDisplayName(context.l10n)
+        : user != null
+        ? utils.getReadableName(displayName, user!)
+        : displayName;
+    final nameStyle = TextStyle(color: color, fontWeight: FontWeight.bold);
+    final readablePaint = paint != null && nameContrast != null
+        ? _readablePaint(context, paint, nameContrast)
+        : paint;
+    if (readablePaint != null && !isFromDeletedUser) {
+      span.add(
+        WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: GestureDetector(
+            onTap: onTapName,
+            child: PaintedName(
+              paint: readablePaint,
+              text: user != null
+                  ? utils.getReadableName(displayName, user!)
+                  : displayName,
+              style: DefaultTextStyle.of(
+                context,
+              ).style.merge(style).merge(nameStyle),
+            ),
+          ),
+        ),
+      );
+    } else {
+      span.add(
+        TextSpan(
+          text: shownName,
+          style: nameStyle,
+          recognizer: TapGestureRecognizer()..onTap = onTapName,
+        ),
+      );
+    }
 
     // Add the colon separator between the username and their message
     if (action == false) span.add(const TextSpan(text: ':'));
@@ -671,6 +756,7 @@ class IRCMessage {
     bool animateGifs = true,
     _FilteredWords? filtered,
     VoidCallback? onTapFiltered,
+    Map<String, Emote>? personalEmotes,
   }) {
     if (!showMessage) {
       span.add(
@@ -706,6 +792,7 @@ class IRCMessage {
         cheermotes: cheermotes,
         hidden: hidden == null ? null : {for (final i in hidden) i - skip},
         onTapFiltered: onTapFiltered,
+        personalEmotes: personalEmotes,
       );
     }
 
@@ -793,6 +880,7 @@ class IRCMessage {
     Cheermotes cheermotes = Cheermotes.empty,
     Set<int>? hidden,
     VoidCallback? onTapFiltered,
+    Map<String, Emote>? personalEmotes,
   }) {
     // Keep a local span which will be reversed and added to the final span.
     final localSpan = <InlineSpan>[];
@@ -801,6 +889,7 @@ class IRCMessage {
     // elsewhere is just text).
     final isCheer = tags['bits'] != null && !cheermotes.isEmpty;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    var giantPending = isGigantified;
 
     // Iterate through the words in reverse-order.
     var index = words.length - 1;
@@ -829,7 +918,7 @@ class IRCMessage {
       final cheer = isCheer ? cheermotes.match(word) : null;
       final emote = cheer != null
           ? null
-          : emoteToObject[word] ?? localEmotes?[word];
+          : emoteToObject[word] ?? personalEmotes?[word] ?? localEmotes?[word];
 
       if (cheer != null) {
         // Reversed order (like the other words): the amount, the image
@@ -855,6 +944,7 @@ class IRCMessage {
                 child: OnsetCachedNetworkImage(
                   imageUrl: cheer.tier.url(dark: dark, animated: animateEmotes),
                   height: emoteSize,
+                  memCacheHeight: decodeSize(context, emoteSize),
                   useFade: false,
                   placeholder: (context, url) => const SizedBox(),
                 ),
@@ -879,17 +969,25 @@ class IRCMessage {
             launchExternal,
             linkColor: linkColor,
             animateEmotes: animateEmotes,
+            personalEmotes: personalEmotes,
           );
         } else {
+          final giant = giantPending;
+          giantPending = false;
+          final height = emote.height != null
+              ? emote.height! * emoteScale
+              : emoteSize;
           localSpan.add(
             _createEmoteSpan(
               context,
               emote: emote,
               animate: animateEmotes,
-              height: emote.height != null
-                  ? emote.height! * emoteScale
-                  : emoteSize,
-              width: emote.width != null ? emote.width! * emoteScale : null,
+              height: giant ? height * gigantifiedEmoteFactor : height,
+              width: emote.width != null
+                  ? emote.width! *
+                        emoteScale *
+                        (giant ? gigantifiedEmoteFactor : 1)
+                  : null,
               launchExternal: launchExternal,
             ),
           );
@@ -948,6 +1046,7 @@ class IRCMessage {
     bool launchExternal, {
     Color? linkColor,
     bool animateEmotes = true,
+    Map<String, Emote>? personalEmotes,
   }) {
     final emoteStack = <Emote>[];
     var index = startIndex;
@@ -957,11 +1056,19 @@ class IRCMessage {
     while (nextEmote != null && nextEmote.zeroWidth && index != 0) {
       emoteStack.add(nextEmote);
       index--;
-      nextEmote = emoteToObject[words[index]] ?? localEmotes?[words[index]];
+      nextEmote =
+          emoteToObject[words[index]] ??
+          personalEmotes?[words[index]] ??
+          localEmotes?[words[index]];
     }
 
     // If there's one more emote that's NOT zero-width, add it to the base of the stack.
     if (nextEmote != null) emoteStack.add(nextEmote);
+
+    final stackModifiers = emoteStack.fold<int>(
+      0,
+      (flags, emote) => flags | emote.modifierFlags,
+    );
 
     // Check if the next word is an emoji to be added to the stack.
     final nextWordIsEmoji = regexEmoji.hasMatch(words[index]);
@@ -973,14 +1080,34 @@ class IRCMessage {
           words[index],
           style: textStyle?.copyWith(fontSize: emoteSize - _emojiSizeOffset),
         ),
-      ...emoteStack.reversed.map(
-        (emote) => OnsetCachedNetworkImage(
-          imageUrl: emote.urlFor(animate: animateEmotes),
-          height: emote.height != null ? emote.height! * emoteScale : emoteSize,
-          width: emote.width != null ? emote.width! * emoteScale : emoteSize,
-          useFade: false,
-        ),
-      ),
+      for (final emote in emoteStack.reversed)
+        if (!emote.hidesItself)
+          _modifiedEmote(
+            modifiers: emote.zeroWidth ? 0 : stackModifiers,
+            animate: animateEmotes,
+            size: emote.height != null ? emote.height! * emoteScale : emoteSize,
+            child: OnsetCachedNetworkImage(
+              imageUrl: emote.urlFor(animate: animateEmotes),
+              height: emote.height != null
+                  ? emote.height! * emoteScale
+                  : emoteSize,
+              width:
+                  (emote.width != null
+                      ? emote.width! * emoteScale
+                      : emoteSize) *
+                  (!emote.zeroWidth && stackModifiers & FfzModifier.growX != 0
+                      ? 2
+                      : 1),
+              fit: !emote.zeroWidth && stackModifiers & FfzModifier.growX != 0
+                  ? BoxFit.fill
+                  : null,
+              memCacheHeight: decodeSize(
+                context,
+                emote.height != null ? emote.height! * emoteScale : emoteSize,
+              ),
+              useFade: false,
+            ),
+          ),
     ];
 
     // Create the message for the tooltip
@@ -1049,6 +1176,61 @@ class IRCMessage {
     return index - 1;
   }
 
+  static NamePaint? _readablePaint(
+    BuildContext context,
+    NamePaint paint,
+    double contrast,
+  ) {
+    final colors = [?paint.color, for (final stop in paint.stops) stop.color];
+    final readable = colors.every(
+      (color) =>
+          utils.adjustChatNameColor(
+            context,
+            color.withValues(alpha: 1),
+            targetContrast: contrast,
+          ) ==
+          color.withValues(alpha: 1),
+    );
+    return readable ? paint : null;
+  }
+
+  static List<ChatBadge>? _mergeBadges(
+    List<ChatBadge>? global,
+    List<ChatBadge>? room,
+  ) {
+    if (room == null) return global;
+    final shown = {
+      for (final badge in global ?? const <ChatBadge>[]) badge.url,
+    };
+    return [
+      ...?global,
+      for (final badge in room)
+        if (shown.add(badge.url)) badge,
+    ];
+  }
+
+  static Widget _modifiedEmote({
+    required int modifiers,
+    required bool animate,
+    required double size,
+    required Widget child,
+  }) {
+    if (modifiers & ~(FfzModifier.hidden | FfzModifier.growX) == 0) {
+      return child;
+    }
+    return FfzModifiedEmote(
+      modifiers: modifiers,
+      animate: animate,
+      width: size,
+      height: size,
+      child: child,
+    );
+  }
+
+  bool get isGigantified => tags['msg-id'] == 'gigantified-emote-message';
+
+  static const gigantifiedEmoteFactor = 3.0;
+
   /// Returns an [InlineSpan] list that corresponds to the badges, username, words, and emotes of the given [IRCMessage].
   List<InlineSpan> generateSpan(
     BuildContext context, {
@@ -1069,6 +1251,7 @@ class IRCMessage {
     bool animateGifs = true,
     ChatFilterSettings? chatFilters,
     VoidCallback? onTapFiltered,
+    double? nameContrast = readableNameColorContrast,
   }) {
     final emoteToObject = assetsStore.emoteToObject;
     final badgeSize = defaultBadgeSize * badgeScale;
@@ -1095,9 +1278,18 @@ class IRCMessage {
       badgeSize,
       launchExternal,
       isHistorical,
+      _badgeOrigin(channelIdToUserTwitch, currentChannelId),
     );
 
-    _addUsername(span, context, onTapName);
+    final senderId = tags['user-id'];
+    _addUsername(
+      span,
+      context,
+      onTapName,
+      nameContrast,
+      paint: assetsStore.paintFor(senderId),
+      style: style,
+    );
 
     // Italicize the text if it was called with an IRC Action (e.g., "/me").
     final textStyle = action == true
@@ -1122,6 +1314,7 @@ class IRCMessage {
       animateGifs: animateGifs,
       filtered: chatFilters == null ? null : _filteredWords(chatFilters),
       onTapFiltered: onTapFiltered,
+      personalEmotes: assetsStore.personalEmotesFor(senderId),
     );
 
     return span;
@@ -1137,7 +1330,8 @@ class IRCMessage {
     );
   }
 
-  static Widget _createBadgeWidget({
+  static Widget _createBadgeWidget(
+    BuildContext context, {
     required ChatBadge badge,
     double? size,
     Color? backgroundColor,
@@ -1151,6 +1345,7 @@ class IRCMessage {
           imageUrl: badge.url,
           height: size,
           width: size,
+          memCacheHeight: decodeSize(context, size),
           useFade: false,
           semanticLabel: semanticLabel,
         ),
@@ -1168,6 +1363,7 @@ class IRCMessage {
         imageUrl: badge.url,
         height: size,
         width: size,
+        memCacheHeight: decodeSize(context, size),
         useFade: false,
         semanticLabel: semanticLabel,
       );
@@ -1181,6 +1377,8 @@ class IRCMessage {
     required bool launchExternal,
     Color? backgroundColor,
     bool? isSvg,
+    String? explainerKind,
+    BadgeOrigin origin = (elsewhere: false, channel: null),
   }) {
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
@@ -1188,6 +1386,7 @@ class IRCMessage {
         onTap: () => _showAssetDetailsBottomSheet(
           context,
           leading: _createBadgeWidget(
+            context,
             badge: badge,
             backgroundColor: backgroundColor,
             isSvg: isSvg,
@@ -1195,11 +1394,16 @@ class IRCMessage {
           ),
           url: badge.url,
           title: badge.name,
-          subtitle: Text(badge.type.label(context.l10n)),
+          subtitle: BadgeDetails(
+            badge: badge,
+            explainerKind: explainerKind,
+            origin: origin,
+          ),
           launchExternal: launchExternal,
           showCopyName: false,
         ),
         child: _createBadgeWidget(
+          context,
           badge: badge,
           size: size,
           backgroundColor: backgroundColor,
@@ -1230,6 +1434,7 @@ class IRCMessage {
           imageUrl: emote.urlFor(animate: animate),
           height: height,
           width: width,
+          memCacheHeight: decodeSize(context, height),
           useFade: false,
           placeholder: (context, url) => const SizedBox(),
           semanticLabel: emote.name,
@@ -1265,7 +1470,11 @@ class IRCMessage {
           decorationColor: linkColor,
         ),
         recognizer: TapGestureRecognizer()
-          ..onTap = () => LinkRouter.open(text, launchExternal: launchExternal),
+          ..onTap = () => LinkRouter.open(
+            text,
+            launchExternal: launchExternal,
+            confirm: true,
+          ),
       );
     } else {
       return TextSpan(text: text, style: style);
@@ -1276,9 +1485,56 @@ class IRCMessage {
     BuildContext context, {
     required Emote emote,
     required bool launchExternal,
+    VoidCallback? onRemoveRecent,
+    VoidCallback? onSubscribe,
   }) {
     _showAssetDetailsBottomSheet(
       context,
+      actions: (context) => [
+        if (onSubscribe != null)
+          SheetRow(
+            glyph: SheetGlyphKind.star,
+            label: context.l10n.channelSubscribe,
+            detail: context.l10n.chatDetailsOpensTwitch,
+            end: SheetRowEnd.external,
+            onTap: () {
+              Navigator.pop(context);
+              onSubscribe();
+            },
+          ),
+        if (emote.type.name.startsWith('twitch') &&
+            twitchReportUri(emote.ownerUsername ?? '') != null)
+          SheetRow(
+            key: const ValueKey('report-emote'),
+            glyph: SheetGlyphKind.flag,
+            label: context.l10n.chatReportEmote,
+            end: SheetRowEnd.external,
+            onTap: () {
+              final navigator = Navigator.of(context);
+              final title = context.l10n.chatReportEmote;
+              navigator.pop();
+              reportFromOnset(
+                navigator.context,
+                target: ReportTarget.emote(
+                  emoteId: ReportTarget.twitchEmoteId(emote.url) ?? '',
+                  ownerId: emote.ownerId ?? '',
+                  name: emote.name,
+                ),
+                title: title,
+                fallbackUrl: twitchReportUri(emote.ownerUsername!),
+              );
+            },
+          ),
+        if (onRemoveRecent != null)
+          SheetRow(
+            glyph: SheetGlyphKind.trash,
+            label: context.l10n.emoteMenuRemoveRecent,
+            onTap: () {
+              onRemoveRecent();
+              Navigator.pop(context);
+            },
+          ),
+      ],
       leading: OnsetCachedNetworkImage(imageUrl: emote.url, width: 48),
       url: emote.url,
       title: emote.realName != null
@@ -1304,8 +1560,15 @@ class IRCMessage {
                   ),
                   style: detail,
                 ),
+              if (emote.limitedTime)
+                Text(context.l10n.emoteLimitedTime, style: detail),
               if (emote.unlockHint(context.l10n) case final hint?)
                 Text(hint, style: detail),
+              if (emoteModifierOf(emote.url) case final code?)
+                Text(context.l10n.emoteModifierLine(code: code), style: detail),
+              if (emote.type == EmoteType.twitchBits)
+                if (twitchEmoteIdOf(emote.url) case final id?)
+                  EmoteBitsThresholdLine(emoteId: id, style: detail),
             ],
           );
         },
@@ -1326,6 +1589,7 @@ class IRCMessage {
     required bool launchExternal,
     bool showCopyName = true,
     String? copyName,
+    List<Widget> Function(BuildContext context)? actions,
   }) {
     showOnsetSheet<void>(
       context: context,
@@ -1405,6 +1669,7 @@ class IRCMessage {
               color: colors.hairline,
             ),
             const SizedBox(height: 6),
+            ...?actions?.call(context),
             if (showCopyName)
               SheetRow(
                 glyph: SheetGlyphKind.copy,
@@ -1710,6 +1975,39 @@ class IRCMessage {
   );
 }
 
+class BadgeDetails extends StatelessWidget {
+  const BadgeDetails({
+    super.key,
+    required this.badge,
+    this.explainerKind,
+    this.origin = (elsewhere: false, channel: null),
+  });
+
+  final ChatBadge badge;
+  final String? explainerKind;
+  final BadgeOrigin origin;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final explainer = badgeExplainerText(l, explainerKind, origin);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 3,
+      children: [
+        Text(badge.type.label(l)),
+        if (explainer != null)
+          Text(
+            explainer,
+            style: SheetText.rowDetail.copyWith(
+              color: SheetColors.of(context).secondary,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
 /// The object representation of the IRC ROOMSTATE message.
 class ROOMSTATE {
   final String emoteOnly;
@@ -1775,10 +2073,18 @@ class USERSTATE {
 /// ignoring case: "al" is not mentioned by "really".
 bool mentionsUser(String message, String login) {
   if (login.isEmpty) return false;
-  return RegExp(
-    '(?:^|[^a-z0-9_])@?${RegExp.escape(login.toLowerCase())}(?![a-z0-9_])',
-  ).hasMatch(message.toLowerCase());
+  final pattern = _mentionPattern?.login == login
+      ? _mentionPattern!.pattern
+      : (_mentionPattern = (
+          login: login,
+          pattern: RegExp(
+            '(?:^|[^a-z0-9_])@?${RegExp.escape(login.toLowerCase())}(?![a-z0-9_])',
+          ),
+        )).pattern;
+  return pattern.hasMatch(message.toLowerCase());
 }
+
+({String login, RegExp pattern})? _mentionPattern;
 
 /// The possible types of Twitch IRC commands.
 enum Command {
@@ -1819,4 +2125,44 @@ class _FilteredWords {
 
   /// In step with [IRCMessage.gifParts] (null for a GIF).
   final List<_ShownWords?> gifParts;
+}
+
+class EmoteBitsThresholdLine extends StatefulWidget {
+  const EmoteBitsThresholdLine({
+    super.key,
+    required this.emoteId,
+    required this.style,
+  });
+
+  final String emoteId;
+  final TextStyle style;
+
+  @override
+  State<EmoteBitsThresholdLine> createState() => _EmoteBitsThresholdLineState();
+}
+
+class _EmoteBitsThresholdLineState extends State<EmoteBitsThresholdLine> {
+  int? _threshold;
+
+  @override
+  void initState() {
+    super.initState();
+    final service = context.read<TwitchCommunityService?>();
+    if (service == null) return;
+    unawaited(
+      service.getEmoteBitsThreshold(emoteId: widget.emoteId).then((value) {
+        if (mounted && value != null) setState(() => _threshold = value);
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final threshold = _threshold;
+    if (threshold == null) return const SizedBox.shrink();
+    return Text(
+      context.l10n.emoteBitsThreshold(count: threshold),
+      style: widget.style,
+    );
+  }
 }

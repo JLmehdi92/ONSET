@@ -154,14 +154,27 @@ class Harness {
   /// The raids [CommunityHighlightsStore.onGoAlong] took the viewer along.
   final wentAlong = <OutgoingRaid>[];
 
-  CommunityHighlightsStore create({bool expandNew = false}) =>
-      store = CommunityHighlightsStore(
-        channelId: harnessChannel,
-        service: service,
-        realtime: realtime,
-        expandNew: expandNew,
-        onGoAlong: wentAlong.add,
-      );
+  CommunityHighlightsStore create({
+    bool expandNew = false,
+    bool Function(String pinId)? isPinHidden,
+    void Function(String pinId)? onHidePin,
+    PollVoter? pollVoter,
+    RaidMembership? raidMembership,
+    PinRemover? pinRemover,
+    bool Function()? canRemovePins,
+  }) => store = CommunityHighlightsStore(
+    channelId: harnessChannel,
+    service: service,
+    realtime: realtime,
+    expandNew: expandNew,
+    onGoAlong: wentAlong.add,
+    isPinHidden: isPinHidden,
+    onHidePin: onHidePin,
+    pollVoter: pollVoter,
+    raidMembership: raidMembership,
+    pinRemover: pinRemover,
+    canRemovePins: canRemovePins,
+  );
 
   void send(HighlightTopic topic, String payload) =>
       topics[topic]!.add(RealtimeMessage(payload));

@@ -6,15 +6,19 @@ import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:mobx/mobx.dart';
+import 'package:onset/apis/base_api_client.dart';
 import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/apis/twitch_stream_service.dart';
 import 'package:onset/models/channel.dart';
 import 'package:onset/models/hls_variant.dart';
 import 'package:onset/models/stream.dart';
+import 'package:onset/models/stream_push.dart';
 import 'package:onset/screens/channel/video/player_controller.dart';
 import 'package:onset/screens/channel/video/quality_selection.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
+import 'package:onset/services/playback_preloader.dart';
+import 'package:onset/services/telemetry.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 part 'native_video_store.g.dart';
@@ -24,7 +28,9 @@ class NativeVideoStore = NativeVideoStoreBase with _$NativeVideoStore;
 /// Plays a Twitch stream with a native low-latency HLS player (media_kit /
 /// libmpv) instead of the Twitch web embed, while exposing the same
 /// [PlayerController] surface the overlay/channel expect.
-abstract class NativeVideoStoreBase with Store implements PlayerController {
+abstract class NativeVideoStoreBase
+    with Store
+    implements PlayerController, StreamInfoStatus, StreamPushTarget {
   final String userLogin;
   final String userId;
   final TwitchApi twitchApi;
@@ -34,10 +40,6 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
   final SettingsStore settingsStore;
 
   final TwitchStreamService _streamService;
-
-  /// Whether this store created [_streamService] (and therefore owns its HTTP
-  /// client and must close it on dispose).
-  final bool _ownsStreamService;
 
   /// The native player. `bufferSize` is kept small to stay near the live edge.
   final Player player;
@@ -66,6 +68,9 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
 
   @readonly
   var _paused = false;
+  Future<void>? _streamInfoRequest;
+  var _streamInfoErrorReported = false;
+  DateTime? _lastTapRefresh;
 
   @readonly
   var _overlayVisible = true;
@@ -75,6 +80,10 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
 
   @readonly
   Channel? _offlineChannelInfo;
+
+  @observable
+  @override
+  var infoUnavailable = false;
 
   @readonly
   String? _latency;
@@ -101,8 +110,7 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
                bufferSize: 8 * 1024 * 1024,
              ),
            ),
-       _ownsStreamService = streamService == null,
-       _streamService = streamService ?? TwitchStreamService(Dio()) {
+       _streamService = streamService ?? TwitchStreamService(PlaybackPreloader.http) {
     // Same renewal hook as the IVS engine: a refused web token should mint a
     // replacement instead of silently downgrading playback.
     _streamService.onWebTokenRejected = authStore.renewTwitchWebToken;
@@ -276,7 +284,7 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
       _overlayVisible = false;
     } else {
       _overlayVisible = true;
-      unawaited(updateStreamInfo(forceUpdate: true));
+      _refreshStreamInfoForTap();
       _scheduleOverlayHide();
     }
   }
@@ -284,6 +292,19 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
   @override
   void handleToggleOverlay() {
     // Native engine always uses the custom overlay; nothing to toggle.
+  }
+
+  var _overlayHolds = 0;
+  var _disposed = false;
+
+  @override
+  void holdOverlayUntil(Future<void> done) {
+    _overlayHolds++;
+    _overlayTimer?.cancel();
+    done.whenComplete(() {
+      _overlayHolds--;
+      if (!_disposed && _overlayVisible) _scheduleOverlayHide();
+    }).ignore();
   }
 
   @override
@@ -345,26 +366,87 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
 
   void _scheduleOverlayHide([Duration delay = const Duration(seconds: 5)]) {
     _overlayTimer?.cancel();
+    if (_overlayHolds > 0) return;
     _overlayTimer = Timer(
       delay,
       () => runInAction(() => _overlayVisible = false),
     );
   }
 
+  final streamPushState = StreamPushState();
+
+  @override
+  void applyStreamPush(StreamPush push) {
+    switch (push) {
+      case ViewerCountPush() || BroadcastSettingsPush():
+        streamPushState.noteValuePush();
+        runInAction(() => _streamInfo = patchStream(_streamInfo, push));
+      case StreamUpPush():
+        unawaited(updateStreamInfo(forceUpdate: true));
+      case StreamDownPush():
+        unawaited(updateStreamInfo(forceUpdate: true));
+        streamPushState.scheduleDownRetry(
+          () => unawaited(updateStreamInfo(forceUpdate: true)),
+        );
+    }
+  }
+
+  void _refreshStreamInfoForTap() {
+    final now = DateTime.now();
+    final last = _lastTapRefresh;
+    if (last != null && now.difference(last) < const Duration(seconds: 5)) {
+      return;
+    }
+    _lastTapRefresh = now;
+    unawaited(updateStreamInfo());
+  }
+
   @action
   Future<void> updateStreamInfo({bool forceUpdate = false}) async {
+    final pending = _streamInfoRequest;
+    if (pending != null && !forceUpdate) return pending;
+    final request = pending == null
+        ? _fetchStreamInfo()
+        : pending.then((_) => _fetchStreamInfo());
+    _streamInfoRequest = request;
     try {
-      _streamInfo = await twitchApi.getStream(userLogin: userLogin);
+      await request;
+    } finally {
+      if (identical(_streamInfoRequest, request)) _streamInfoRequest = null;
+    }
+  }
+
+  Future<void> _fetchStreamInfo() async {
+    try {
+      final pushesBefore = streamPushState.generation;
+      final fetched = await twitchApi.getStream(userLogin: userLogin);
+      _streamInfo = streamPushState.reconcile(
+        fetched,
+        _streamInfo,
+        pushesBefore,
+      );
+      infoUnavailable = false;
       _offlineChannelInfo = null;
-    } catch (e) {
-      // Stream is offline (or the request failed): reflect a non-playing state
-      // so gestures gated on `paused` behave like the WebView engine.
+    } catch (e, stack) {
+      if (e is! ApiException || e.statusCode != 404) {
+        debugPrint('NativeVideoStore stream info refresh failed: $e');
+        if (e is! ApiException &&
+            e is! DioException &&
+            !_streamInfoErrorReported) {
+          _streamInfoErrorReported = true;
+          Telemetry.recordError(e, stack, reason: 'stream info refresh');
+        }
+        if (_streamInfo == null) infoUnavailable = true;
+        return;
+      }
       _streamInfo = null;
-      _paused = true;
+      if (!player.state.playing) _paused = true;
       try {
         _offlineChannelInfo = await twitchApi.getChannel(userId: userId);
+        infoUnavailable = false;
       } catch (_) {
         _offlineChannelInfo = null;
+        infoUnavailable = true;
       }
     }
   }
@@ -372,11 +454,12 @@ abstract class NativeVideoStoreBase with Store implements PlayerController {
   @override
   @action
   void dispose() {
+    _disposed = true;
     _overlayTimer?.cancel();
+    streamPushState.dispose();
     for (final sub in _subscriptions) {
       sub.cancel();
     }
     player.dispose();
-    if (_ownsStreamService) _streamService.close();
   }
 }

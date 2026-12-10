@@ -6,22 +6,19 @@ import 'package:onset/l10n/l10n.dart';
 import 'package:onset/screens/home/continue_watching/stores/continue_watching_store.dart';
 import 'package:onset/screens/home/stream_list/stream_card_parts.dart';
 import 'package:onset/screens/vod/vod_screen.dart';
+import 'package:onset/screens/vod/vod_time.dart';
 import 'package:onset/screens/vod/widgets/vod_card.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/image_size.dart';
 import 'package:onset/widgets/motion/press_scale.dart';
 import 'package:onset/widgets/onset_cached_network_image.dart';
 import 'package:onset/widgets/profile_picture.dart';
 import 'package:onset/widgets/skeleton_loader.dart';
 
 /// "2:31:04" (or "31:04" under an hour).
-String formatResumeTime(int seconds) {
-  final d = Duration(seconds: seconds < 0 ? 0 : seconds);
-  final h = d.inHours;
-  final m = d.inMinutes.remainder(60).toString().padLeft(h > 0 ? 2 : 1, '0');
-  final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-  return h > 0 ? '$h:$m:$s' : '$m:$s';
-}
+String formatResumeTime(int seconds) =>
+    formatVodTime(Duration(seconds: seconds));
 
 /// When a position was saved, as the shelf words it in [l]'s language
 /// ("today", "yesterday", "3 days ago"); null when unknown.
@@ -105,11 +102,17 @@ class _ResumeThumbnail extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (url != null && url.isNotEmpty)
-              OnsetCachedNetworkImage(
-                imageUrl: url,
-                fit: BoxFit.cover,
-                placeholder: (context, url) =>
-                    SkeletonLoader(borderRadius: borderRadius),
+              LayoutBuilder(
+                builder: (context, constraints) => OnsetCachedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  memCacheWidth: imagePixelWidth(
+                    constraints.maxWidth,
+                    MediaQuery.devicePixelRatioOf(context),
+                  ),
+                  placeholder: (context, url) =>
+                      SkeletonLoader(borderRadius: borderRadius),
+                ),
               ),
             if (resumeLabel) ...[
               const DecoratedBox(

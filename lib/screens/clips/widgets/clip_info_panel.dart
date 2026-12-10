@@ -2,6 +2,7 @@ import 'package:flutter/material.dart' as material show Clip;
 import 'package:flutter/material.dart' hide Clip;
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/clip.dart';
+import 'package:onset/models/report.dart';
 import 'package:onset/screens/channel/channel.dart';
 import 'package:onset/screens/home/stream_list/stream_card_parts.dart';
 import 'package:onset/screens/vod/vod_time.dart';
@@ -10,6 +11,7 @@ import 'package:onset/screens/vod/widgets/video_kit.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/widgets/motion/press_scale.dart';
 import 'package:onset/widgets/profile_picture.dart';
+import 'package:onset/widgets/report/report_sheet.dart';
 
 /// Title, views and age, category, channel and clipper, and the actions of
 /// a clip under the player: Watch full video, Copy link and
@@ -21,7 +23,17 @@ class ClipInfoPanel extends StatelessWidget {
     required this.onCopyLink,
     required this.onShare,
     this.onWatchFullVideo,
+    this.onDownload,
+    this.autoClip = false,
+    this.onWatchPortrait,
+    this.onComments,
   });
+
+  final bool autoClip;
+  final VoidCallback? onWatchPortrait;
+  final VoidCallback? onComments;
+
+  final VoidCallback? onDownload;
 
   final Clip clip;
   final VoidCallback onCopyLink;
@@ -109,6 +121,13 @@ class ClipInfoPanel extends StatelessWidget {
                 ),
                 if (gameId != null && gameName != null)
                   VideoCategoryChip(name: gameName, gameId: gameId, height: 26),
+                if (clip.vodId != null)
+                  ClipOriginPill(label: l.clipFromPastBroadcast),
+                if (autoClip)
+                  ClipOriginPill(
+                    key: const ValueKey('clip-auto'),
+                    label: l.clipAutoLabel,
+                  ),
               ],
             ),
             if (clip.broadcasterLogin.isNotEmpty)
@@ -198,6 +217,46 @@ class ClipInfoPanel extends StatelessWidget {
                   onTap: onCopyLink,
                 ),
                 _ShareDisc(onTap: onShare),
+                if (onComments != null)
+                  VideoActionPill(
+                    key: const ValueKey('clip-comments'),
+                    glyph: VideoGlyphKind.comment,
+                    label: l.clipComments,
+                    raised: true,
+                    onTap: onComments,
+                  ),
+                if (onWatchPortrait != null)
+                  VideoActionPill(
+                    key: const ValueKey('clip-portrait'),
+                    glyph: VideoGlyphKind.portrait,
+                    label: l.clipWatchPortrait,
+                    raised: true,
+                    onTap: onWatchPortrait,
+                  ),
+                if (onDownload != null)
+                  VideoActionPill(
+                    key: const ValueKey('clip-download'),
+                    glyph: VideoGlyphKind.download,
+                    label: l.clipDownload,
+                    raised: true,
+                    onTap: onDownload,
+                  ),
+                VideoActionPill(
+                  key: const ValueKey('clip-report'),
+                  glyph: VideoGlyphKind.alert,
+                  label: l.clipReport,
+                  raised: true,
+                  onTap: () => reportFromOnset(
+                    context,
+                    target: ReportTarget.clip(
+                      slug: clip.slug,
+                      broadcasterId: clip.broadcasterId,
+                      name: clip.broadcasterDisplayName,
+                    ),
+                    title: l.clipReport,
+                    fallbackUrl: Uri.https('clips.twitch.tv', '/${clip.slug}'),
+                  ),
+                ),
               ],
             ),
           ],
@@ -243,6 +302,41 @@ class _ShareDisc extends StatelessWidget {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class ClipOriginPill extends StatelessWidget {
+  const ClipOriginPill({super.key, required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = FeedColors.of(context);
+    return Container(
+      constraints: const BoxConstraints(minHeight: 26),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(
+          color: colors.pillBorder,
+          width: OnsetTokens.hairlineWidth,
+        ),
+      ),
+      child: Align(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: OnsetTokens.bodyFamily,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: colors.secondary,
           ),
         ),
       ),

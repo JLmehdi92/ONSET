@@ -242,6 +242,12 @@ void main() {
       expect(store.showBTTVBadges, isTrue);
       expect(store.showFFZEmotes, isTrue);
       expect(store.showFFZBadges, isTrue);
+      expect(store.show7TVBadges, isTrue);
+      expect(store.show7TVPaints, isTrue);
+      expect(store.show7TVPersonalEmotes, isTrue);
+      expect(store.showBTTVPersonalEmotes, isTrue);
+      expect(store.showFFZRoomBadges, isTrue);
+      expect(store.showEmoteChangeNotices, isTrue);
       expect(store.showRecentMessages, isFalse);
       expect(store.persistChatTabs, isTrue);
       expect(store.secondaryTabs, isEmpty);
@@ -527,6 +533,30 @@ void main() {
     });
   });
 
+  group('autoPictureInPicture', () {
+    test('on by default, kept, and reset with the video settings', () {
+      expect(SettingsStore.fromJson({}).autoPictureInPicture, isTrue);
+      final store = SettingsStore.fromJson({'autoPictureInPicture': false});
+      expect(store.autoPictureInPicture, isFalse);
+      expect(store.toJson()['autoPictureInPicture'], isFalse);
+      store.resetVideoSettings();
+      expect(store.autoPictureInPicture, isTrue);
+    });
+  });
+
+  group('backgroundAudioHeadphonesOnly', () {
+    test('off by default, kept, and reset with the video settings', () {
+      expect(SettingsStore.fromJson({}).backgroundAudioHeadphonesOnly, isFalse);
+      final store = SettingsStore.fromJson({
+        'backgroundAudioHeadphonesOnly': true,
+      });
+      expect(store.backgroundAudioHeadphonesOnly, isTrue);
+      expect(store.toJson()['backgroundAudioHeadphonesOnly'], isTrue);
+      store.resetVideoSettings();
+      expect(store.backgroundAudioHeadphonesOnly, isFalse);
+    });
+  });
+
   group('showCaptions', () {
     test('off by default, kept, and reset with the video settings', () {
       expect(SettingsStore.fromJson({}).showCaptions, isFalse);
@@ -611,6 +641,12 @@ void main() {
       store.mutedWords = ['word1'];
       store.showBTTVEmotes = false;
       store.showFFZBadges = false;
+      store.show7TVBadges = false;
+      store.show7TVPaints = false;
+      store.show7TVPersonalEmotes = false;
+      store.showBTTVPersonalEmotes = false;
+      store.showFFZRoomBadges = false;
+      store.showEmoteChangeNotices = false;
 
       store.resetChatSettings();
 
@@ -627,6 +663,12 @@ void main() {
       expect(store.mutedWords, isEmpty);
       expect(store.showBTTVEmotes, isTrue);
       expect(store.showFFZBadges, isTrue);
+      expect(store.show7TVBadges, isTrue);
+      expect(store.show7TVPaints, isTrue);
+      expect(store.show7TVPersonalEmotes, isTrue);
+      expect(store.showBTTVPersonalEmotes, isTrue);
+      expect(store.showFFZRoomBadges, isTrue);
+      expect(store.showEmoteChangeNotices, isTrue);
     });
 
     test('resetOtherSettings restores other defaults', () {
@@ -735,6 +777,28 @@ void main() {
       });
     });
 
+    test('chat delay margin defaults to half a second and persists', () {
+      final store = SettingsStore.fromJson({});
+      expect(store.chatDelayMargin, 0.5);
+
+      store.chatDelayMargin = 1.5;
+      final restored = SettingsStore.fromJson(store.toJson());
+      expect(restored.chatDelayMargin, 1.5);
+    });
+
+    test('effectiveChatDelay adds the margin to the synced delay', () {
+      final store = SettingsStore.fromJson({})
+        ..autoSyncChatDelay = true
+        ..syncedChatDelay = 0.3
+        ..chatDelayMargin = 0.5;
+
+      expect(store.effectiveChatDelay, closeTo(0.8, 1e-9));
+
+      store.autoSyncChatDelay = false;
+      store.chatDelay = 4.0;
+      expect(store.effectiveChatDelay, 4.0);
+    });
+
     test('effectiveChatDelay uses synced value only during auto sync', () {
       final store = SettingsStore.fromJson({})..autoSyncChatDelay = false;
 
@@ -745,7 +809,7 @@ void main() {
 
       store.autoSyncChatDelay = true;
 
-      expect(store.effectiveChatDelay, 9.0);
+      expect(store.effectiveChatDelay, 9.5);
     });
   });
 
@@ -784,6 +848,28 @@ void main() {
         [for (final type in TimestampType.values) type.label(L10n.english)],
         ['Disabled', '12-hour', '24-hour'],
       );
+    });
+  });
+
+  group('chat only for one page', () {
+    test('hides the video without touching the saved choice', () {
+      final store = SettingsStore.fromJson({'showVideo': true});
+      store.chatOnlyForPage = true;
+      expect(store.showVideo, isFalse);
+      expect(store.toJson()['showVideo'], isTrue);
+      expect(store.toJson().containsKey('chatOnlyForPage'), isFalse);
+      store.chatOnlyForPage = false;
+      expect(store.showVideo, isTrue);
+    });
+
+    test('the viewer choosing clears it and is saved', () {
+      final store = SettingsStore.fromJson({'showVideo': true})
+        ..chatOnlyForPage = true;
+      store.showVideo = true;
+      expect(store.chatOnlyForPage, isFalse);
+      expect(store.showVideo, isTrue);
+      store.showVideo = false;
+      expect(store.toJson()['showVideo'], isFalse);
     });
   });
 }

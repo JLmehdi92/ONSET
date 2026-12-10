@@ -6,7 +6,9 @@ import 'package:mocktail/mocktail.dart';
 import 'package:onset/apis/twitch_points_service.dart';
 import 'package:onset/models/celebration.dart';
 import 'package:onset/models/community_points.dart';
+import 'package:onset/models/creator_goal.dart';
 import 'package:onset/models/hermes.dart';
+import 'package:onset/models/stream_push.dart';
 import 'package:onset/screens/channel/stores/channel_events_store.dart';
 import 'package:onset/services/hermes_client.dart';
 
@@ -89,6 +91,132 @@ void main() {
       userInput: any(named: 'userInput'),
     ),
   ).called(times);
+
+  test('a shoutout of this channel is handed to the chat', () async {
+    final store = build();
+    final shoutouts = [];
+    store.shoutouts.listen(shoutouts.add);
+    await store.connect();
+    verify(
+      () => hermes.subscribeAll(any(that: contains('shoutout.42'))),
+    ).called(1);
+    for (final channel in ['42', '43']) {
+      events.add(
+        HermesEvent(
+          topic: 'shoutout.$channel',
+          type: 'create',
+          data: {
+            'broadcasterUserID': channel,
+            'targetLogin': 'kai',
+            'targetUserID': '33',
+            'targetUserDisplayName': 'Kai',
+            'shoutoutID': 's-$channel',
+          },
+        ),
+      );
+    }
+    await pumpEventQueue();
+    expect(shoutouts, hasLength(1));
+    store.dispose();
+  });
+
+  group('emote entitlements', () {
+    test('a message on the viewer’s subscriptions topic says so', () async {
+      final store = build(viewerId: '7');
+      final changes = <void>[];
+      store.entitlementChanges.listen(changes.add);
+      await store.connect();
+      verify(
+        () => hermes.subscribeAll(
+          any(that: contains('user-subscribe-events-v1.7')),
+        ),
+      ).called(1);
+
+      events.add(
+        const HermesEvent(
+          topic: 'user-subscribe-events-v1.7',
+          type: '',
+          data: {'channel_id': '42', 'user_id': '7'},
+        ),
+      );
+      events.add(
+        const HermesEvent(
+          topic: 'user-subscribe-events-v1.8',
+          type: '',
+          data: {},
+        ),
+      );
+      await pumpEventQueue();
+      expect(changes, hasLength(1));
+      store.dispose();
+    });
+
+    test(
+      'a redeem that ends after leaving the channel does not throw',
+      () async {
+        final answer = Completer<String?>();
+        when(
+          () => points.redeemReward(
+            channelId: any(named: 'channelId'),
+            reward: any(named: 'reward'),
+            authToken: any(named: 'authToken'),
+            userInput: any(named: 'userInput'),
+          ),
+        ).thenAnswer((_) => answer.future);
+        final store = build(tokenProvider: () async => 'tok');
+        final redeem = store.redeemReward(
+          const PointsReward(
+            id: 'auto',
+            title: '',
+            cost: 100,
+            automaticType: 'RANDOM_SUB_EMOTE_UNLOCK',
+          ),
+        );
+        await pumpEventQueue();
+        store.dispose();
+        answer.complete(null);
+        expect((await redeem).isSuccess, isTrue);
+      },
+    );
+
+    test('redeeming an emote unlock says so, other rewards do not', () async {
+      final store = build(tokenProvider: () async => 'tok');
+      final changes = <void>[];
+      store.entitlementChanges.listen(changes.add);
+
+      await store.redeemReward(_reward);
+      await store.redeemReward(
+        const PointsReward(
+          id: 'auto',
+          title: '',
+          cost: 100,
+          automaticType: 'RANDOM_SUB_EMOTE_UNLOCK',
+        ),
+      );
+      await pumpEventQueue();
+      expect(changes, hasLength(1));
+
+      when(
+        () => points.redeemReward(
+          channelId: any(named: 'channelId'),
+          reward: any(named: 'reward'),
+          authToken: any(named: 'authToken'),
+          userInput: any(named: 'userInput'),
+        ),
+      ).thenAnswer((_) async => 'NOT_ENOUGH_POINTS');
+      await store.redeemReward(
+        const PointsReward(
+          id: 'auto',
+          title: '',
+          cost: 100,
+          automaticType: 'CHOSEN_SUB_EMOTE_UNLOCK',
+        ),
+      );
+      await pumpEventQueue();
+      expect(changes, hasLength(1));
+      store.dispose();
+    });
+  });
 
   test('a malformed celebration is dropped without throwing', () async {
     final store = build();
@@ -415,6 +543,8 @@ void main() {
         () => hermes.subscribeAll([
           ...HermesTopics.forChannel('42'),
           ...HermesTopics.forViewer('7'),
+          'community-moments-channel-v1.42',
+          'private-callout.7.42',
         ]),
       ).called(1);
       store.dispose();
@@ -460,6 +590,86 @@ void main() {
 
       store.clearCelebration();
       expect(store.celebration, isNull);
+      store.dispose();
+    });
+
+    test('stream state pushes reach their listeners', () async {
+      final store = build();
+      await store.connect();
+      final pushes = <StreamPush>[];
+      final sub = store.streamPushes.listen(pushes.add);
+
+      events
+        ..add(
+          const HermesEvent(
+            topic: 'video-playback-by-id.42',
+            type: 'viewcount',
+            data: {'type': 'viewcount', 'viewers': 12},
+          ),
+        )
+        ..add(
+          const HermesEvent(
+            topic: 'video-playback-by-id.7',
+            type: 'stream-down',
+            data: {'type': 'stream-down'},
+          ),
+        )
+        ..add(
+          const HermesEvent(
+            topic: 'broadcast-settings-update.42',
+            type: 'broadcast_settings_update',
+            data: {'status': 'Hi'},
+          ),
+        );
+      await pumpEventQueue();
+
+      expect(pushes, hasLength(2));
+      expect((pushes.first as ViewerCountPush).viewers, 12);
+      expect((pushes.last as BroadcastSettingsPush).title, 'Hi');
+      await sub.cancel();
+      store.dispose();
+    });
+
+    test('creator goals are tracked and a reached one is said once', () async {
+      final store = build();
+      await store.connect();
+      final reached = <CreatorGoal>[];
+      final sub = store.goalsReached.listen(reached.add);
+
+      HermesEvent goal(String type, num current, {String id = 'g'}) =>
+          HermesEvent(
+            topic: 'creator-goals-events-v1.42',
+            type: type,
+            data: {
+              'goal': {
+                'id': id,
+                'contributionType': 'FOLLOWERS',
+                'state': 'STARTED',
+                'currentContributions': current,
+                'targetContributions': 10,
+              },
+            },
+          );
+
+      events
+        ..add(goal('goal_created', 2))
+        ..add(goal('goal_created', 1, id: 'h'));
+      await pumpEventQueue();
+      expect(store.goals.map((g) => g.id), ['g', 'h']);
+      expect(store.goals.first.kind, CreatorGoalKind.followers);
+
+      events
+        ..add(goal('goal_updated', 10))
+        ..add(goal('goal_achieved', 10))
+        ..add(goal('goal_updated', 11));
+      await pumpEventQueue();
+      expect(reached.map((g) => g.id), ['g']);
+      expect(store.goals.first.current, 11);
+
+      events.add(goal('goal_ended', 11));
+      await pumpEventQueue();
+      expect(store.goals.map((g) => g.id), ['h']);
+      await sub.cancel();
       store.dispose();
     });
 
@@ -724,5 +934,250 @@ void main() {
       verify(() => hermes.dispose()).called(1);
       expect(store.celebration, isNull);
     });
+  });
+
+  group('audience labels', () {
+    HermesEvent labels(List<Map<String, Object?>> list) => HermesEvent(
+      topic: 'content-classification-labels-v1.42',
+      type: '',
+      data: {'jitter': 0, 'content_classification_labels': list},
+    );
+
+    test('live label changes keep the enabled ones', () async {
+      final store = build();
+      await store.connect();
+      expect(store.contentLabels, isNull);
+
+      events.add(
+        labels([
+          {'label_id': 'Gambling', 'is_enabled': true},
+          {'label_id': 'SexualThemes', 'is_enabled': false},
+          {'label_id': 'ProfanityVulgarity', 'is_enabled': true},
+          {'is_enabled': true},
+        ]),
+      );
+      await pumpEventQueue();
+      expect(store.contentLabels, ['Gambling', 'ProfanityVulgarity']);
+
+      events.add(labels([]));
+      await pumpEventQueue();
+      expect(store.contentLabels, isEmpty);
+      store.dispose();
+    });
+
+    test('an unreadable update changes nothing', () async {
+      final store = build();
+      await store.connect();
+      events.add(
+        const HermesEvent(
+          topic: 'content-classification-labels-v1.42',
+          type: '',
+          data: {'content_classification_labels': 'junk'},
+        ),
+      );
+      await pumpEventQueue();
+      expect(store.contentLabels, isNull);
+      store.dispose();
+    });
+
+    test('paid promotion is read once, false when unknown', () async {
+      var asked = 0;
+      final store = ChannelEventsStore(
+        channelId: '42',
+        client: hermes,
+        pointsService: points,
+        paidPromotionOf: (id) async {
+          asked++;
+          expect(id, '42');
+          return true;
+        },
+      );
+      expect(store.paidPromotion, isFalse);
+      await store.connect();
+      await pumpEventQueue();
+      expect(store.paidPromotion, isTrue);
+      expect(asked, 1);
+      store.dispose();
+    });
+  });
+
+  group('Bits balance and gift counter', () {
+    test('the viewer\'s Bits balance follows its topic', () async {
+      final store = build(viewerId: '7');
+      await store.connect();
+      verify(
+        () => hermes.subscribeAll(
+          any(
+            that: allOf(
+              contains('user-bits-updates-v1.7'),
+              contains('channel-sub-gifts-v1.42'),
+            ),
+          ),
+        ),
+      ).called(1);
+      expect(store.bitsBalance, isNull);
+
+      events.add(
+        const HermesEvent(
+          topic: 'user-bits-updates-v1.7',
+          type: 'balance_update',
+          data: {'balance': 1250, 'change_in_balance': -100},
+        ),
+      );
+      events.add(
+        const HermesEvent(
+          topic: 'user-bits-updates-v1.8',
+          type: 'balance_update',
+          data: {'balance': 9},
+        ),
+      );
+      events.add(
+        const HermesEvent(
+          topic: 'user-bits-updates-v1.7',
+          type: 'balance_update',
+          data: {'balance': 'lots'},
+        ),
+      );
+      await pumpEventQueue();
+      expect(store.bitsBalance, 1250);
+      store.dispose();
+    });
+
+    test('gifts in this channel add up once each', () async {
+      final store = build();
+      await store.connect();
+      HermesEvent gift(
+        String uuid,
+        Object count, {
+        String channel = '42',
+        String type = 'mystery-gift-purchase',
+      }) => HermesEvent(
+        topic: 'channel-sub-gifts-v1.42',
+        type: type,
+        data: {'uuid': uuid, 'count': count, 'channel_id': channel},
+      );
+      events
+        ..add(gift('a', 5))
+        ..add(gift('a', 5))
+        ..add(gift('b', 1))
+        ..add(gift('c', 3, channel: '43'))
+        ..add(gift('d', -2))
+        ..add(gift('e', 1, type: 'sub-gift'))
+        ..add(gift('f', 5, type: 'subgift'));
+      await pumpEventQueue();
+      expect(store.giftedSinceJoining, 6);
+      store.dispose();
+    });
+  });
+
+  group('private callouts and prediction wins', () {
+    Map<String, dynamic> callout(String id) => {
+      'private_callout': {
+        'id': id,
+        'type': 'weekly_rewards',
+        'body': 'Keep watching to earn rewards!',
+        'render_style': 'default',
+        'thumbnail_url': '',
+        'actions': [
+          {
+            'id': 'a',
+            'type': 'link',
+            'body': 'Learn more',
+            'url': 'javascript:x',
+          },
+          {
+            'id': 'b',
+            'type': 'link',
+            'body': 'Learn more',
+            'url': 'https://www.twitch.tv/settings',
+          },
+        ],
+      },
+    };
+
+    test('a callout for this viewer and channel is said once', () async {
+      final store = build(viewerId: '7');
+      final shown = [];
+      store.privateCallouts.listen(shown.add);
+      await store.connect();
+      for (final topic in [
+        'private-callout.7.42',
+        'private-callout.7.42',
+        'private-callout.7.43',
+      ]) {
+        events.add(
+          HermesEvent(
+            topic: topic,
+            type: 'private_callout',
+            data: callout('c1'),
+          ),
+        );
+      }
+      await pumpEventQueue();
+
+      expect(shown, hasLength(1));
+      expect(
+        shown.single.actionUrl.toString(),
+        'https://www.twitch.tv/settings',
+      );
+      store.dispose();
+    });
+
+    test('a won prediction on the viewer topic is celebrated once', () async {
+      final store = build(viewerId: '7');
+      final wins = [];
+      store.predictionWins.listen(wins.add);
+      await store.connect();
+      Map<String, dynamic> result(String type) => {
+        'timestamp': '2026-11-09T20:00:00Z',
+        'prediction': {
+          'id': 'p1',
+          'event_id': 'e1',
+          'outcome_id': 'o1',
+          'channel_id': '42',
+          'points': 500,
+          'result': {
+            'type': type,
+            'points_won': 1250,
+            'is_acknowledged': false,
+          },
+        },
+      };
+      for (final (topic, type) in [
+        ('predictions-user-v1.7', 'LOSE'),
+        ('predictions-channel-v1.42', 'WIN'),
+        ('predictions-user-v1.7', 'WIN'),
+        ('predictions-user-v1.7', 'WIN'),
+      ]) {
+        events.add(
+          HermesEvent(
+            topic: topic,
+            type: 'prediction-result',
+            data: result(type),
+          ),
+        );
+      }
+      await pumpEventQueue();
+
+      expect(wins.map((w) => w.points), [1250]);
+      store.dispose();
+    });
+  });
+
+  test('a logged-out viewer gets no community moments', () async {
+    final store = build();
+    final moments = [];
+    store.communityMoments.listen(moments.add);
+    await store.connect();
+    events.add(
+      const HermesEvent(
+        topic: 'community-moments-channel-v1.42',
+        type: 'active',
+        data: {'moment_id': 'm1', 'channel_id': '42'},
+      ),
+    );
+    await pumpEventQueue();
+    expect(moments, isEmpty);
+    store.dispose();
   });
 }

@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/l10n/enum_labels.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
+import 'package:onset/screens/settings/widgets/chat_account_sync.dart';
+import 'package:onset/screens/settings/widgets/chat_bubbles_setting.dart';
 import 'package:onset/screens/settings/widgets/chat_filters_setting.dart';
 import 'package:onset/screens/settings/widgets/settings_glyph.dart';
 import 'package:onset/screens/settings/widgets/settings_kit.dart';
@@ -17,7 +20,9 @@ import 'package:onset/screens/settings/widgets/settings_muted_words.dart';
 import 'package:onset/screens/settings/widgets/settings_page.dart';
 import 'package:onset/utils/context_extensions.dart';
 import 'package:onset/widgets/motion/motion.dart';
+import 'package:onset/widgets/new_feature_pill.dart';
 import 'package:onset/widgets/onset_cached_network_image.dart';
+import 'package:provider/provider.dart';
 
 /// Settings › Chat: sizing with its preview, how
 /// messages look, the delay, layout, alerts, autocomplete, landscape,
@@ -33,6 +38,15 @@ class ChatSettings extends StatefulWidget {
 
 class _ChatSettingsState extends State<ChatSettings> {
   final _recentLink = TapGestureRecognizer();
+
+  static TwitchViewerActionsService? _accountSyncService(BuildContext context) {
+    try {
+      final service = context.read<TwitchViewerActionsService?>();
+      return service != null && context.authStore.isLoggedIn ? service : null;
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
 
   @override
   void dispose() {
@@ -53,59 +67,71 @@ class _ChatSettingsState extends State<ChatSettings> {
               title: l.settingsMessageSizing,
               children: [
                 _ChatPreview(settingsStore: settingsStore),
-                SettingsListSlider(
-                  title: l.settingsBadgeScale,
-                  trailing: l.settingsScaleValue(
-                    scale: settingsStore.badgeScale,
+                Observer(
+                  builder: (_) => SettingsListSlider(
+                    title: l.settingsBadgeScale,
+                    trailing: l.settingsScaleValue(
+                      scale: settingsStore.badgeScale,
+                    ),
+                    value: settingsStore.badgeScale,
+                    min: 0.25,
+                    max: 3.0,
+                    divisions: 11,
+                    onChanged: (newValue) =>
+                        settingsStore.badgeScale = newValue,
                   ),
-                  value: settingsStore.badgeScale,
-                  min: 0.25,
-                  max: 3.0,
-                  divisions: 11,
-                  onChanged: (newValue) => settingsStore.badgeScale = newValue,
                 ),
-                SettingsListSlider(
-                  title: l.settingsEmoteScale,
-                  trailing: l.settingsScaleValue(
-                    scale: settingsStore.emoteScale,
+                Observer(
+                  builder: (_) => SettingsListSlider(
+                    title: l.settingsEmoteScale,
+                    trailing: l.settingsScaleValue(
+                      scale: settingsStore.emoteScale,
+                    ),
+                    value: settingsStore.emoteScale,
+                    min: 0.25,
+                    max: 3.0,
+                    divisions: 11,
+                    onChanged: (newValue) =>
+                        settingsStore.emoteScale = newValue,
                   ),
-                  value: settingsStore.emoteScale,
-                  min: 0.25,
-                  max: 3.0,
-                  divisions: 11,
-                  onChanged: (newValue) => settingsStore.emoteScale = newValue,
                 ),
-                SettingsListSlider(
-                  title: l.settingsMessageScale,
-                  trailing: l.settingsScaleValue(
-                    scale: settingsStore.messageScale,
+                Observer(
+                  builder: (_) => SettingsListSlider(
+                    title: l.settingsMessageScale,
+                    trailing: l.settingsScaleValue(
+                      scale: settingsStore.messageScale,
+                    ),
+                    value: settingsStore.messageScale,
+                    min: 0.5,
+                    max: 2.0,
+                    divisions: 6,
+                    onChanged: (newValue) =>
+                        settingsStore.messageScale = newValue,
                   ),
-                  value: settingsStore.messageScale,
-                  min: 0.5,
-                  max: 2.0,
-                  divisions: 6,
-                  onChanged: (newValue) =>
-                      settingsStore.messageScale = newValue,
                 ),
-                SettingsListSlider(
-                  title: l.settingsMessageSpacing,
-                  trailing: l.settingsSpacingValue(
-                    pixels: settingsStore.messageSpacing.round(),
+                Observer(
+                  builder: (_) => SettingsListSlider(
+                    title: l.settingsMessageSpacing,
+                    trailing: l.settingsSpacingValue(
+                      pixels: settingsStore.messageSpacing.round(),
+                    ),
+                    value: settingsStore.messageSpacing,
+                    max: 30.0,
+                    divisions: 15,
+                    onChanged: (newValue) =>
+                        settingsStore.messageSpacing = newValue,
                   ),
-                  value: settingsStore.messageSpacing,
-                  max: 30.0,
-                  divisions: 15,
-                  onChanged: (newValue) =>
-                      settingsStore.messageSpacing = newValue,
                 ),
-                SettingsListSlider(
-                  title: l.settingsFontSize,
-                  trailing: settingsStore.fontSize.toInt().toString(),
-                  value: settingsStore.fontSize,
-                  min: 5,
-                  max: 20,
-                  divisions: 15,
-                  onChanged: (newValue) => settingsStore.fontSize = newValue,
+                Observer(
+                  builder: (_) => SettingsListSlider(
+                    title: l.settingsFontSize,
+                    trailing: settingsStore.fontSize.toInt().toString(),
+                    value: settingsStore.fontSize,
+                    min: 5,
+                    max: 20,
+                    divisions: 15,
+                    onChanged: (newValue) => settingsStore.fontSize = newValue,
+                  ),
                 ),
               ],
             ),
@@ -165,8 +191,42 @@ class _ChatSettingsState extends State<ChatSettings> {
                   labelOf: (type) => type.label(l),
                   onChanged: (type) => settingsStore.timestampType = type,
                 ),
+                SettingsListSwitch(
+                  title: l.settingsReadableNameColors,
+                  subtitle: Text(
+                    settingsStore.increaseChatContrast
+                        ? l.settingsReadableNameColorsLocked
+                        : l.settingsReadableNameColorsDetail,
+                  ),
+                  value:
+                      settingsStore.readableNameColors ||
+                      settingsStore.increaseChatContrast,
+                  onChanged: settingsStore.increaseChatContrast
+                      ? null
+                      : (newValue) =>
+                            settingsStore.readableNameColors = newValue,
+                ),
+                SettingsListSwitch(
+                  title: l.settingsIncreaseChatContrast,
+                  subtitle: Text(l.settingsIncreaseChatContrastDetail),
+                  value: settingsStore.increaseChatContrast,
+                  onChanged: (newValue) =>
+                      settingsStore.increaseChatContrast = newValue,
+                ),
               ],
             ),
+            if (_accountSyncService(context) case final service?)
+              ChatAccountSyncGroup(
+                settingsStore: settingsStore,
+                load: () => service.chatUiSettings(
+                  authToken: context.authStore.twitchWebToken ?? '',
+                ),
+                save: (setting, enabled) => service.updateChatUiSetting(
+                  setting: setting,
+                  enabled: enabled,
+                  authToken: context.authStore.twitchWebToken ?? '',
+                ),
+              ),
             SettingsGroup(
               title: l.settingsDelayAndLatency,
               children: [
@@ -177,19 +237,39 @@ class _ChatSettingsState extends State<ChatSettings> {
                   onChanged: (newValue) =>
                       settingsStore.autoSyncChatDelay = newValue,
                 ),
-                if (!settingsStore.autoSyncChatDelay)
-                  SettingsListSlider(
-                    title: l.settingsMessageDelay,
-                    trailing: l.settingsMessageDelayValue(
-                      seconds: settingsStore.chatDelay.toInt(),
+                if (settingsStore.autoSyncChatDelay)
+                  Observer(
+                    builder: (_) => SettingsListSlider(
+                      title: l.settingsChatDelayMargin,
+                      trailing: l.latencySeconds(
+                        value: localDecimal(
+                          settingsStore.chatDelayMargin.toStringAsFixed(1),
+                        ),
+                      ),
+                      subtitle: l.settingsChatDelayMarginDetail,
+                      value: settingsStore.chatDelayMargin,
+                      max: 3.0,
+                      divisions: 6,
+                      onChanged: (newValue) =>
+                          settingsStore.chatDelayMargin = newValue,
                     ),
-                    subtitle: Platform.isIOS
-                        ? l.settingsMessageDelayDetailIos
-                        : l.settingsMessageDelayDetail,
-                    value: settingsStore.chatDelay,
-                    max: 30.0,
-                    divisions: 30,
-                    onChanged: (newValue) => settingsStore.chatDelay = newValue,
+                  ),
+                if (!settingsStore.autoSyncChatDelay)
+                  Observer(
+                    builder: (_) => SettingsListSlider(
+                      title: l.settingsMessageDelay,
+                      trailing: l.settingsMessageDelayValue(
+                        seconds: settingsStore.chatDelay.toInt(),
+                      ),
+                      subtitle: Platform.isIOS
+                          ? l.settingsMessageDelayDetailIos
+                          : l.settingsMessageDelayDetail,
+                      value: settingsStore.chatDelay,
+                      max: 30.0,
+                      divisions: 30,
+                      onChanged: (newValue) =>
+                          settingsStore.chatDelay = newValue,
+                    ),
                   ),
               ],
             ),
@@ -213,6 +293,15 @@ class _ChatSettingsState extends State<ChatSettings> {
                       settingsStore.secondaryTabs = [];
                     }
                   },
+                ),
+                SettingsListSelect<PortraitChatHeight>(
+                  title: l.settingsPortraitChatHeight,
+                  subtitle: l.settingsPortraitChatHeightDetail,
+                  value: settingsStore.portraitChatHeight,
+                  values: PortraitChatHeight.presets,
+                  labelOf: (height) => height.label(l),
+                  onChanged: (height) =>
+                      settingsStore.portraitChatHeight = height,
                 ),
               ],
             ),
@@ -239,6 +328,21 @@ class _ChatSettingsState extends State<ChatSettings> {
                   onChanged: (newValue) =>
                       settingsStore.collapseGiftBombs = newValue,
                 ),
+                SettingsListSwitch(
+                  title: l.settingsHideGiftSubNotices,
+                  subtitle: Text(l.settingsHideGiftSubNoticesDetail),
+                  value: settingsStore.hideGiftSubNotices,
+                  onChanged: (newValue) =>
+                      settingsStore.hideGiftSubNotices = newValue,
+                ),
+                SettingsListSwitch(
+                  title: l.settingsHideGiftCount,
+                  subtitle: Text(l.settingsHideGiftCountDetail),
+                  value: settingsStore.hideGiftCount,
+                  onChanged: (newValue) =>
+                      settingsStore.hideGiftCount = newValue,
+                ),
+                ChatBubblesSetting(settingsStore: settingsStore),
                 SettingsListSwitch(
                   title: l.settingsShowHypeTrains,
                   subtitle: Text(l.settingsShowHypeTrainsDetail),
@@ -270,6 +374,39 @@ class _ChatSettingsState extends State<ChatSettings> {
                     onChanged: (option) =>
                         settingsStore.celebrationsOnVideo = option,
                   ),
+                if (settingsStore.showCelebrations &&
+                    settingsStore.celebrationsOnVideo ==
+                        CelebrationsOnVideo.full)
+                  SettingsListSwitch(
+                    title: l.settingsAlertsOverLandscapeVideo,
+                    isNew: settingsStore.isNewFeature(
+                      NewFeature.landscapeAlerts.name,
+                    ),
+                    subtitle: Text(l.settingsAlertsOverLandscapeVideoDetail),
+                    value: settingsStore.alertsOverLandscapeVideo,
+                    onChanged: (newValue) {
+                      settingsStore
+                        ..alertsOverLandscapeVideo = newValue
+                        ..markFeatureSeen(NewFeature.landscapeAlerts.name);
+                    },
+                  ),
+              ],
+            ),
+            SettingsGroup(
+              title: l.pointsChannelPoints,
+              children: [
+                SettingsRow(
+                  title: l.settingsReplayPointsIntro,
+                  subtitle: Text(l.settingsReplayPointsIntroDetail),
+                  onTap: () {
+                    settingsStore.pointsIntroSeen = false;
+                    ScaffoldMessenger.maybeOf(context)
+                      ?..clearSnackBars()
+                      ..showSnackBar(
+                        SnackBar(content: Text(l.settingsPointsIntroReset)),
+                      );
+                  },
+                ),
               ],
             ),
             SettingsGroup(
@@ -308,18 +445,38 @@ class _ChatSettingsState extends State<ChatSettings> {
                   labelOf: (side) => side.label(l),
                   onChanged: (side) => settingsStore.landscapeCutout = side,
                 ),
-                SettingsListSlider(
-                  title: l.settingsOverlayOpacity,
-                  trailing: l.settingsOverlayOpacityValue(
-                    percent: (settingsStore.fullScreenChatOverlayOpacity * 100)
-                        .round(),
+                Observer(
+                  builder: (_) => SettingsListSlider(
+                    title: l.settingsOverlayOpacity,
+                    trailing: l.settingsOverlayOpacityValue(
+                      percent:
+                          (settingsStore.fullScreenChatOverlayOpacity * 100)
+                              .round(),
+                    ),
+                    subtitle: l.settingsOverlayOpacityDetail,
+                    value: settingsStore.fullScreenChatOverlayOpacity,
+                    divisions: 10,
+                    onChanged: (newValue) =>
+                        settingsStore.fullScreenChatOverlayOpacity = newValue,
                   ),
-                  subtitle: l.settingsOverlayOpacityDetail,
-                  value: settingsStore.fullScreenChatOverlayOpacity,
-                  divisions: 10,
-                  onChanged: (newValue) =>
-                      settingsStore.fullScreenChatOverlayOpacity = newValue,
                 ),
+                SettingsListSwitch(
+                  title: l.settingsTapToCloseOverlay,
+                  subtitle: Text(l.settingsTapToCloseOverlayDetail),
+                  value: settingsStore.tapToCloseOverlayChat,
+                  onChanged: (newValue) =>
+                      settingsStore.tapToCloseOverlayChat = newValue,
+                ),
+              ],
+            ),
+            SettingsGroup(
+              title: l.settingsChatSwitching,
+              children: [
+                SettingsNote(l.settingsChatSwitchingDetail),
+                for (final mode in LandscapeChatMode.values)
+                  Observer(
+                    builder: (_) => _chatSwitchingRow(l, settingsStore, mode),
+                  ),
               ],
             ),
             SettingsGroup(
@@ -371,6 +528,24 @@ class _ChatSettingsState extends State<ChatSettings> {
                       settingsStore.show7TVEmotes = newValue,
                 ),
                 SettingsListSwitch(
+                  title: l.settingsShow7tvBadges,
+                  value: settingsStore.show7TVBadges,
+                  onChanged: (newValue) =>
+                      settingsStore.show7TVBadges = newValue,
+                ),
+                SettingsListSwitch(
+                  title: l.settingsShow7tvPaints,
+                  value: settingsStore.show7TVPaints,
+                  onChanged: (newValue) =>
+                      settingsStore.show7TVPaints = newValue,
+                ),
+                SettingsListSwitch(
+                  title: l.settingsShow7tvPersonalEmotes,
+                  value: settingsStore.show7TVPersonalEmotes,
+                  onChanged: (newValue) =>
+                      settingsStore.show7TVPersonalEmotes = newValue,
+                ),
+                SettingsListSwitch(
                   title: l.settingsShowBttvEmotes,
                   value: settingsStore.showBTTVEmotes,
                   onChanged: (newValue) =>
@@ -383,6 +558,12 @@ class _ChatSettingsState extends State<ChatSettings> {
                       settingsStore.showBTTVBadges = newValue,
                 ),
                 SettingsListSwitch(
+                  title: l.settingsShowBttvPersonalEmotes,
+                  value: settingsStore.showBTTVPersonalEmotes,
+                  onChanged: (newValue) =>
+                      settingsStore.showBTTVPersonalEmotes = newValue,
+                ),
+                SettingsListSwitch(
                   title: l.settingsShowFfzEmotes,
                   value: settingsStore.showFFZEmotes,
                   onChanged: (newValue) =>
@@ -393,6 +574,19 @@ class _ChatSettingsState extends State<ChatSettings> {
                   value: settingsStore.showFFZBadges,
                   onChanged: (newValue) =>
                       settingsStore.showFFZBadges = newValue,
+                ),
+                SettingsListSwitch(
+                  title: l.settingsShowFfzRoomBadges,
+                  value: settingsStore.showFFZRoomBadges,
+                  onChanged: (newValue) =>
+                      settingsStore.showFFZRoomBadges = newValue,
+                ),
+                SettingsListSwitch(
+                  title: l.settingsShowEmoteChangeNotices,
+                  subtitle: Text(l.settingsShowEmoteChangeNoticesSubtitle),
+                  value: settingsStore.showEmoteChangeNotices,
+                  onChanged: (newValue) =>
+                      settingsStore.showEmoteChangeNotices = newValue,
                 ),
               ],
             ),
@@ -434,6 +628,23 @@ class _ChatSettingsState extends State<ChatSettings> {
       },
     );
   }
+}
+
+Widget _chatSwitchingRow(
+  AppLocalizations l,
+  SettingsStore settingsStore,
+  LandscapeChatMode mode,
+) {
+  final switchable = settingsStore.switchableLandscapeChatModes;
+  final on = switchable.contains(mode);
+  final lastOnes = on && switchable.length <= minLandscapeChatModes;
+  return SettingsListSwitch(
+    title: mode.label(l),
+    value: on,
+    onChanged: lastOnes
+        ? null
+        : (value) => settingsStore.setLandscapeChatMode(mode, on: value),
+  );
 }
 
 /// The third party asked for recent messages when Twitch has none.

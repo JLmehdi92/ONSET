@@ -38,20 +38,15 @@ class LandscapeChatCycle {
   bool get plainSide => _plainSide && !settings.fullScreen;
 
   /// The next layout.
-  void next() {
-    if (!settings.fullScreen) {
-      // Column → Hidden
-      settings
-        ..fullScreen = true
-        ..fullScreenChatOverlay = false;
-    } else if (settings.fullScreenChatOverlay) {
-      // Overlay → Column: before the layout reads it.
-      _plainSide = true;
-      settings.fullScreen = false;
-    } else {
-      // Hidden → Overlay
-      settings.fullScreenChatOverlay = true;
-    }
+  void next() => _show(
+    nextLandscapeChatMode(current, settings.switchableLandscapeChatModes),
+  );
+
+  LandscapeChatMode get current => settings.landscapeChatMode;
+
+  void _show(LandscapeChatMode mode) {
+    if (mode == LandscapeChatMode.column) _plainSide = true;
+    settings.showLandscapeChatMode(mode);
   }
 
   /// The screen turned to portrait.

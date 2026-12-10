@@ -12,6 +12,7 @@ EmoteTwitch _$EmoteTwitchFromJson(Map<String, dynamic> json) => EmoteTwitch(
   json['emote_type'] as String?,
   json['owner_id'] as String?,
   tier: json['tier'] as String?,
+  format: (json['format'] as List<dynamic>?)?.map((e) => e as String).toList(),
 );
 
 EmoteBTTV _$EmoteBTTVFromJson(Map<String, dynamic> json) => EmoteBTTV(
@@ -38,6 +39,9 @@ RoomFFZ _$RoomFFZFromJson(Map<String, dynamic> json) => RoomFFZ(
   json['mod_urls'] == null
       ? null
       : ImagesFFZ.fromJson(json['mod_urls'] as Map<String, dynamic>),
+  userBadgeIds: (json['user_badge_ids'] as Map<String, dynamic>?)?.map(
+    (k, e) => MapEntry(k, e as List<dynamic>),
+  ),
 );
 
 ImagesFFZ _$ImagesFFZFromJson(Map<String, dynamic> json) =>
@@ -57,6 +61,8 @@ EmoteFFZ _$EmoteFFZFromJson(Map<String, dynamic> json) => EmoteFFZ(
   json['animated'] == null
       ? null
       : ImagesFFZ.fromJson(json['animated'] as Map<String, dynamic>),
+  modifier: json['modifier'] as bool? ?? false,
+  modifierFlags: (json['modifier_flags'] as num?)?.toInt() ?? 0,
 );
 
 Emote7TV _$Emote7TVFromJson(Map<String, dynamic> json) => Emote7TV(
@@ -78,6 +84,7 @@ Emote7TVData _$Emote7TVDataFromJson(Map<String, dynamic> json) => Emote7TVData(
       ? null
       : Owner7TV.fromJson(json['owner'] as Map<String, dynamic>),
   Emote7TVHost.fromJson(json['host'] as Map<String, dynamic>),
+  animated: json['animated'] as bool? ?? false,
 );
 
 Emote7TVHost _$Emote7TVHostFromJson(Map<String, dynamic> json) => Emote7TVHost(
@@ -108,6 +115,10 @@ Emote _$EmoteFromJson(Map<String, dynamic> json) => Emote(
   ownerDisplayName: json['ownerDisplayName'] as String?,
   ownerUsername: json['ownerUsername'] as String?,
   ownerId: json['ownerId'] as String?,
+  animated: json['animated'] as bool? ?? false,
+  limitedTime: json['limitedTime'] as bool? ?? false,
+  providerId: json['providerId'] as String?,
+  modifierFlags: (json['modifierFlags'] as num?)?.toInt() ?? 0,
 );
 
 Map<String, dynamic> _$EmoteToJson(Emote instance) => <String, dynamic>{
@@ -123,6 +134,10 @@ Map<String, dynamic> _$EmoteToJson(Emote instance) => <String, dynamic>{
   'ownerDisplayName': instance.ownerDisplayName,
   'ownerUsername': instance.ownerUsername,
   'ownerId': instance.ownerId,
+  'animated': instance.animated,
+  'limitedTime': instance.limitedTime,
+  'providerId': instance.providerId,
+  'modifierFlags': instance.modifierFlags,
 };
 
 const _$EmoteTypeEnumMap = {
@@ -139,4 +154,6 @@ const _$EmoteTypeEnumMap = {
   EmoteType.bttvShared: 'bttvShared',
   EmoteType.sevenTVGlobal: 'sevenTVGlobal',
   EmoteType.sevenTVChannel: 'sevenTVChannel',
+  EmoteType.sevenTVPersonal: 'sevenTVPersonal',
+  EmoteType.bttvPersonal: 'bttvPersonal',
 };

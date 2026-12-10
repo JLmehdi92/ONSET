@@ -5,13 +5,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:mobx/mobx.dart';
+import 'package:onset/apis/twitch_account_gql_service.dart';
 import 'package:onset/apis/twitch_clip_service.dart';
 import 'package:onset/apis/twitch_vod_service.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/clip.dart';
 import 'package:onset/models/vod.dart';
+import 'package:onset/screens/channel/video/overlay_common.dart';
+import 'package:onset/screens/clips/clip_download.dart';
+import 'package:onset/screens/clips/clip_story_screen.dart';
 import 'package:onset/screens/clips/stores/channel_clips_store.dart';
 import 'package:onset/screens/clips/stores/clip_player_store.dart';
+import 'package:onset/screens/clips/widgets/clip_comments_sheet.dart';
 import 'package:onset/screens/clips/widgets/clip_info_panel.dart';
 import 'package:onset/screens/clips/widgets/more_clips_sliver.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
@@ -29,9 +34,11 @@ import 'package:onset/services/playback_focus.dart';
 import 'package:onset/stores/mini_player_store.dart';
 import 'package:onset/utils/context_extensions.dart';
 import 'package:onset/utils/pip_callbacks.dart';
-import 'package:onset/utils/share_link.dart';
 import 'package:onset/widgets/alert_message.dart';
+import 'package:onset/widgets/share_sheet.dart';
+import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/skeleton_loader.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:simple_pip_mode/actions/pip_actions_layout.dart';
 import 'package:simple_pip_mode/pip_widget.dart';
@@ -96,6 +103,8 @@ class _ClipScreenState extends State<ClipScreen> {
 
   Clip? _clip;
 
+  ClipExtras? _extras;
+
   /// The metadata could not be loaded (null while loading or loaded).
   VodPlaybackProblem? _loadProblem;
 
@@ -106,6 +115,8 @@ class _ClipScreenState extends State<ClipScreen> {
 
   /// The chat of the clip's VOD, replayed in step with the clip.
   VodChatReplayStore? _replay;
+
+  var _replayMissing = false;
 
   /// The channel's other clips, shown when there is no chat replay.
   ChannelClipsStore? _moreClips;
@@ -132,6 +143,7 @@ class _ClipScreenState extends State<ClipScreen> {
       ..claim(this);
     if (_settings.keepScreenAwake) WakelockPlus.enable();
     _player = _buildPlayer();
+    unawaited(_loadExtras());
     final clip = _clip;
     if (clip == null) {
       unawaited(_loadMetadata());
@@ -164,6 +176,59 @@ class _ClipScreenState extends State<ClipScreen> {
     }
   }
 
+  Future<void> _loadExtras() async {
+    try {
+      final extras = await _service.getClipExtras(widget.slug);
+      if (mounted && extras != null) setState(() => _extras = extras);
+    } catch (e) {
+      debugPrint('ClipScreen extras failed: $e');
+    }
+  }
+
+  void _openPortrait(Clip clip) => unawaited(
+    ClipStoryScreen.open(
+      context,
+      clips: [clip],
+      title: clip.broadcasterDisplayName.isNotEmpty
+          ? clip.broadcasterDisplayName
+          : clip.broadcasterLogin,
+      portrait: true,
+      routeName: 'PortraitClip',
+    ),
+  );
+
+  void _openComments() {
+    final token = context.authStore.twitchWebToken ?? '';
+    final account = context.read<TwitchAccountGqlService?>();
+    final slug = widget.slug;
+    unawaited(
+      showOnsetSheet<void>(
+        context: context,
+        builder: (_) => ClipCommentsSheet(
+          load: (cursor) =>
+              _service.getClipComments(slug, cursor: cursor, authToken: token),
+          actions: account == null || token.isEmpty
+              ? null
+              : ClipCommentActions(
+                  eligibility: () =>
+                      account.commentEligibility(slug: slug, authToken: token),
+                  post: (body) => account.postComment(
+                    slug: slug,
+                    body: body,
+                    authToken: token,
+                  ),
+                  setLiked: (id, liked) => account.setCommentLiked(
+                    slug: slug,
+                    commentId: id,
+                    liked: liked,
+                    authToken: token,
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+
   void _retryDetails() {
     setState(() => _detailsFailed = false);
     unawaited(_loadMetadata());
@@ -172,7 +237,9 @@ class _ClipScreenState extends State<ClipScreen> {
   /// The VOD's chat when the VOD still exists (anonymous, best effort).
   Future<void> _loadReplay(Clip clip) async {
     final vodId = clip.vodId;
-    if (vodId == null || clip.vodOffsetSeconds == null || _replay != null) {
+    if (_replay != null) return;
+    if (vodId == null || clip.vodOffsetSeconds == null) {
+      _markReplayMissing();
       return;
     }
     final vodService = context.twitchVodService;
@@ -181,9 +248,14 @@ class _ClipScreenState extends State<ClipScreen> {
       vod = await vodService.getVideo(vodId);
     } catch (e) {
       debugPrint('ClipScreen: no VOD for the chat replay: $e');
+      _markReplayMissing();
       return;
     }
-    if (vod == null || !mounted || _replay != null) return;
+    if (!mounted || _replay != null) return;
+    if (vod == null) {
+      _markReplayMissing();
+      return;
+    }
     final factory = widget.replayFactory;
     setState(() {
       _replay = factory != null
@@ -191,6 +263,10 @@ class _ClipScreenState extends State<ClipScreen> {
           : createVodChatReplay(context, vod!);
     });
     _bindReplay();
+  }
+
+  void _markReplayMissing() {
+    if (mounted) setState(() => _replayMissing = true);
   }
 
   /// Feeds the replay the VOD second under the clip's playback.
@@ -238,6 +314,7 @@ class _ClipScreenState extends State<ClipScreen> {
       player = WebVodStore.forUrl(
         webClipEmbedUrl(widget.slug),
         knownLength: _clip?.duration,
+        autoPipAllowed: () => _settings.autoPictureInPicture,
       );
     } else {
       player = ClipPlayerStore(
@@ -313,14 +390,7 @@ class _ClipScreenState extends State<ClipScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _immersive == immersive) return;
       _immersive = immersive;
-      if (immersive) {
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      } else {
-        SystemChrome.setEnabledSystemUIMode(
-          SystemUiMode.manual,
-          overlays: SystemUiOverlay.values,
-        );
-      }
+      setImmersiveSystemUi(immersive);
     });
   }
 
@@ -376,6 +446,9 @@ class _ClipScreenState extends State<ClipScreen> {
   /// Black area with a back button, for when nothing can play.
   Widget _withBackButton(Widget child) => VideoBackButtonLayer(child: child);
 
+  VoidCallback? _subscribeAction() =>
+      subscribeOpener(context, _clip?.broadcasterLogin ?? '');
+
   Widget _buildPlayerArea({required bool landscape}) {
     final loadProblem = _loadProblem;
     if (loadProblem != null) {
@@ -384,6 +457,7 @@ class _ClipScreenState extends State<ClipScreen> {
           problem: loadProblem,
           subject: PlaybackSubject.clip,
           onRetry: _retry,
+          onSubscribe: _subscribeAction(),
         ),
       );
     }
@@ -401,6 +475,7 @@ class _ClipScreenState extends State<ClipScreen> {
                   problem: problem,
                   subject: PlaybackSubject.clip,
                   onRetry: _retry,
+                  onSubscribe: _subscribeAction(),
                 ),
               );
             }
@@ -453,8 +528,21 @@ class _ClipScreenState extends State<ClipScreen> {
     return ClipInfoPanel(
       clip: clip,
       onCopyLink: _copyLink,
-      onShare: () => shareLink(context, clipShareLink(widget.slug)),
+      onShare: () => showShareSheet(
+        context,
+        url: clipShareLink(widget.slug),
+        channelId: clip.broadcasterId,
+        channelName: clip.broadcasterDisplayName,
+      ),
       onWatchFullVideo: _watchFullVideo(clip),
+      onDownload: () => unawaited(
+        downloadClip(context, service: _service, slug: widget.slug),
+      ),
+      autoClip: _extras?.autoClip ?? false,
+      onWatchPortrait: _extras?.hasPortrait ?? false
+          ? () => _openPortrait(clip)
+          : null,
+      onComments: _openComments,
     );
   }
 
@@ -468,6 +556,8 @@ class _ClipScreenState extends State<ClipScreen> {
       return CustomScrollView(
         slivers: [
           SliverToBoxAdapter(child: _buildDetails()),
+          if (_replayMissing)
+            const SliverToBoxAdapter(child: _NoRecordedChat()),
           if (clip != null && moreClips != null)
             MoreClipsSliver(
               store: moreClips,
@@ -575,12 +665,7 @@ class _ClipScreenState extends State<ClipScreen> {
     // No app bar to set the system bars: the theme's in portrait, light
     // icons over the black of landscape.
     final page = AnnotatedRegion<SystemUiOverlayStyle>(
-      value: landscape
-          ? SystemUiOverlayStyle.light
-          : theme.appBarTheme.systemOverlayStyle ??
-                (theme.brightness == Brightness.dark
-                    ? SystemUiOverlayStyle.light
-                    : SystemUiOverlayStyle.dark),
+      value: landscape ? SystemUiOverlayStyle.light : theme.systemOverlayStyle,
       child: Scaffold(
         backgroundColor: landscape ? Colors.black : null,
         body: landscape ? _buildLandscape() : _buildPortrait(),
@@ -654,6 +739,32 @@ class _DetailsSkeleton extends StatelessWidget {
               ),
               SkeletonLoader(width: 120, height: 12, borderRadius: radius),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _NoRecordedChat extends StatelessWidget {
+  const _NoRecordedChat();
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+      child: Row(
+        children: [
+          Icon(Icons.speaker_notes_off_outlined, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.l10n.clipNoRecordedChat,
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: color),
+            ),
           ),
         ],
       ),

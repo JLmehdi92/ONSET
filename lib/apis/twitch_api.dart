@@ -4,19 +4,59 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:onset/apis/base_api_client.dart';
 import 'package:onset/apis/twitch_auth_interceptor.dart';
+import 'package:onset/apis/twitch_mod_api.dart';
 import 'package:onset/apis/unauthorized_interceptor.dart';
 import 'package:onset/constants.dart';
 import 'package:onset/constants.dart' as constants show tokenProxyUrl;
 import 'package:onset/models/badges.dart';
 import 'package:onset/models/category.dart';
 import 'package:onset/models/channel.dart';
+import 'package:onset/models/channel_profile.dart' show ScheduleExtras;
 import 'package:onset/models/cheermote.dart';
-import 'package:onset/models/clip.dart' show isValidClipSlug;
+import 'package:onset/models/clip.dart' show Clip, isValidClipSlug;
 import 'package:onset/models/emotes.dart';
 import 'package:onset/models/followed_channel.dart';
 import 'package:onset/models/shared_chat_session.dart';
 import 'package:onset/models/stream.dart';
+import 'package:onset/models/team.dart';
 import 'package:onset/models/user.dart';
+
+enum ClipIneligibility {
+  notSubscribed,
+  notFollowing,
+  followingTooShort,
+  categoryNotClippable,
+  djCategory,
+  participatingDj,
+}
+
+class ClipEligibilityRefusal {
+  const ClipEligibilityRefusal(this.reason, {this.requiredFollowMinutes});
+
+  final ClipIneligibility reason;
+  final int? requiredFollowMinutes;
+
+  static ClipEligibilityRefusal? fromGql(Object? data) {
+    final canCreate = data is Map ? data['canCreateClip'] : null;
+    if (canCreate is! Map || canCreate['isAllowed'] != false) return null;
+    final reason = switch (canCreate['errorCode']) {
+      'CAN_CREATE_CLIP_NOT_SUBSCRIBED' => ClipIneligibility.notSubscribed,
+      'USER_NOT_FOLLOWING' => ClipIneligibility.notFollowing,
+      'FOLLOWING_LENGTH_REQUIREMENT_NOT_MET' =>
+        ClipIneligibility.followingTooShort,
+      'CATEGORY_NOT_CLIPPABLE' => ClipIneligibility.categoryNotClippable,
+      'DJ_CATEGORY_NOT_CLIPPABLE' => ClipIneligibility.djCategory,
+      'PARTICIPATING_DJ' => ClipIneligibility.participatingDj,
+      _ => null,
+    };
+    if (reason == null) return null;
+    final minutes = canCreate['requiredFollowingLengthMinutes'];
+    return ClipEligibilityRefusal(
+      reason,
+      requiredFollowMinutes: minutes is int && minutes > 0 ? minutes : null,
+    );
+  }
+}
 
 /// Why Twitch would not clip a stream (Helix `POST /clips` answers).
 enum ClipCreateFailure {
@@ -131,6 +171,10 @@ class TokenCheck {
 
 enum _TokenKind { valid, foreign, invalid }
 
+enum BlockReason { harassment, spam, other }
+
+enum BlockSource { chat, whisper }
+
 /// The Twitch service for making API calls.
 class TwitchApi extends BaseApiClient {
   static const String _helixBaseUrl = 'https://api.twitch.tv/helix';
@@ -152,6 +196,8 @@ class TwitchApi extends BaseApiClient {
   final String _appClientId;
 
   final String _tokenProxyUrl;
+
+  late final TwitchModApi moderation = TwitchModApi(dio);
 
   /// How long [getDefaultToken] waits for the token proxy, connection
   /// included: launch and logout wait on it.
@@ -549,6 +595,36 @@ class TwitchApi extends BaseApiClient {
     return ClipCreation(id: clipId, editUrl: onTwitch ? edit : null);
   }
 
+  Future<List<Clip>> getClipsBetween({
+    String? broadcasterId,
+    String broadcasterLogin = '',
+    String? gameId,
+    required DateTime start,
+    required DateTime end,
+  }) async {
+    final owner = broadcasterId != null
+        ? {'broadcaster_id': broadcasterId}
+        : gameId != null
+        ? {'game_id': gameId}
+        : null;
+    if (owner == null || !end.isAfter(start)) return const [];
+    final data = await get<JsonMap>(
+      '/clips',
+      queryParameters: {
+        ...owner,
+        'started_at': start.toUtc().toIso8601String(),
+        'ended_at': end.toUtc().toIso8601String(),
+        'first': '100',
+      },
+    );
+    final list = data['data'];
+    return [
+      if (list is List)
+        for (final node in list)
+          ?Clip.tryHelix(node, broadcasterLogin: broadcasterLogin),
+    ];
+  }
+
   /// The clip [id] once Twitch has made it; null while it is being made.
   Future<CreatedClip?> getCreatedClip(String id) async {
     if (!isValidClipSlug(id)) {
@@ -792,6 +868,36 @@ class TwitchApi extends BaseApiClient {
     return channelData.map((e) => ChannelQuery.fromJson(e)).toList();
   }
 
+  Future<ScheduleExtras> getScheduleExtras({
+    required String broadcasterId,
+  }) async {
+    final data = await get<JsonMap>(
+      '/schedule',
+      queryParameters: {'broadcaster_id': broadcasterId, 'first': '25'},
+    );
+    return ScheduleExtras.fromHelix(data);
+  }
+
+  Future<List<Team>> getChannelTeams({required String broadcasterId}) async {
+    final data = await get<JsonMap>(
+      '/teams/channel',
+      queryParameters: {'broadcaster_id': broadcasterId},
+    );
+    final teams = data['data'];
+    return [
+      if (teams is List)
+        for (final team in teams.take(20)) ?Team.fromJson(team),
+    ];
+  }
+
+  Future<Team?> getTeam({required String name}) async {
+    final data = await get<JsonMap>('/teams', queryParameters: {'name': name});
+    final teams = data['data'];
+    return teams is List && teams.isNotEmpty
+        ? Team.fromJson(teams.first)
+        : null;
+  }
+
   /// Returns a [CategoriesTwitch] object containing the next top 20 categories/games and a cursor for further requests.
   Future<CategoriesTwitch> getTopCategories({String? cursor}) async {
     final data = await get<JsonMap>(
@@ -823,16 +929,6 @@ class TwitchApi extends BaseApiClient {
     );
 
     return CategoriesTwitch.fromJson(data);
-  }
-
-  /// Returns the sub count associated with the given [userId].
-  Future<int> getSubscriberCount({required String userId}) async {
-    final data = await get<JsonMap>(
-      '/subscriptions',
-      queryParameters: {'broadcaster_id': userId},
-    );
-
-    return data['total'] as int;
   }
 
   /// Returns a user's list of blocked users given their id.
@@ -876,11 +972,19 @@ class TwitchApi extends BaseApiClient {
   }
 
   // Blocks the user with the given ID and returns true on success or false on failure.
-  Future<bool> blockUser({required String userId}) async {
+  Future<bool> blockUser({
+    required String userId,
+    BlockReason? reason,
+    BlockSource? source,
+  }) async {
     try {
       await put<dynamic>(
         '/users/blocks',
-        queryParameters: {'target_user_id': userId},
+        queryParameters: {
+          'target_user_id': userId,
+          'source_context': ?source?.name,
+          'reason': ?reason?.name,
+        },
       );
       return true; // If no exception, operation succeeded
     } on ApiException {
@@ -1200,6 +1304,42 @@ class TwitchApi extends BaseApiClient {
       },
       data: {'message': text},
     );
+  }
+
+  static const maxChatMessageLength = 500;
+
+  Future<void> sendChatMessage({
+    required String broadcasterId,
+    required String senderId,
+    required String message,
+  }) async {
+    final text = message.trim();
+    if (text.isEmpty || text.length > maxChatMessageLength) {
+      throw ArgumentError('A chat message is 1 to 500 characters');
+    }
+    final data = await post<JsonMap>(
+      '/chat/messages',
+      extra: {UnauthorizedInterceptor.quiet: true},
+      data: {
+        'broadcaster_id': _checkId(broadcasterId, 'broadcasterId'),
+        'sender_id': _checkId(senderId, 'senderId'),
+        'message': text,
+      },
+    );
+    final sent = data['data'];
+    final first = sent is List && sent.isNotEmpty ? sent.first : null;
+    if (first is Map && first['is_sent'] == false) {
+      final reason = first['drop_reason'];
+      throw ApiException(
+        'Chat message dropped',
+        null,
+        null,
+        ApiErrorKind.unknown,
+        reason is Map && reason['message'] is String
+            ? reason['message'] as String
+            : null,
+      );
+    }
   }
 
   // Gets recent messages from a third-party service.

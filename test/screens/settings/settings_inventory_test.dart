@@ -27,6 +27,7 @@ final SwitchRows _general = {
   'Use large stream cards': (s) => s.largeStreamCard,
   'Show thumbnail': (s) => s.showThumbnails,
   'Open links in external browser': (s) => s.launchUrlExternal,
+  'Ask before opening links': (s) => s.confirmExternalLinks,
 };
 
 final SwitchRows _video = {
@@ -53,6 +54,8 @@ final SwitchRows _chat = {
   'Preview clips and videos': (s) => s.showLinkPreviews,
   'Show timeouts and bans': (s) => s.showModerationNotices,
   'Show message dividers': (s) => s.showChatMessageDividers,
+  'Readable name colors': (s) => s.readableNameColors,
+  'Increase chat contrast': (s) => s.increaseChatContrast,
   'Sync message delay and stream latency': (s) => s.autoSyncChatDelay,
   'Move emote menu button left': (s) => s.emoteMenuButtonOnLeft,
   'Persist chat tabs': (s) => s.persistChatTabs,
@@ -65,6 +68,7 @@ final SwitchRows _chat = {
   'Show autocomplete bar': (s) => s.autocomplete,
   'Move chat left': (s) => s.landscapeChatLeftSide,
   'Force vertical chat': (s) => s.landscapeForceVerticalChat,
+  'Tap to close chat overlay': (s) => s.tapToCloseOverlayChat,
   'Match whole words': (s) => s.matchWholeWord,
   'Show Twitch emotes': (s) => s.showTwitchEmotes,
   'Show Twitch badges': (s) => s.showTwitchBadges,
@@ -73,6 +77,12 @@ final SwitchRows _chat = {
   'Show BTTV badges': (s) => s.showBTTVBadges,
   'Show FFZ emotes': (s) => s.showFFZEmotes,
   'Show FFZ badges': (s) => s.showFFZBadges,
+  'Show 7TV badges': (s) => s.show7TVBadges,
+  'Show 7TV name paints': (s) => s.show7TVPaints,
+  'Show 7TV personal emotes': (s) => s.show7TVPersonalEmotes,
+  'Show BTTV personal emotes': (s) => s.showBTTVPersonalEmotes,
+  'Show the channel’s FFZ moderator and VIP badges': (s) => s.showFFZRoomBadges,
+  'Announce emote changes in chat': (s) => s.showEmoteChangeNotices,
   'Fallback chat history (third-party)': (s) => s.showRecentMessages,
 };
 
@@ -159,6 +169,12 @@ void main() {
     await tester.tap(find.text('Random'));
     await tester.pumpAndSettle();
     expect(settings.accentColor, isNot(before));
+    await tester.tap(find.text('Random'));
+    final first = settings.accentColor;
+    await tester.tap(find.text('Random'));
+    expect(settings.accentColor, first);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(settings.accentColor, isNot(first));
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(find.text('Applies everywhere as you pick'), findsNothing);
@@ -205,6 +221,29 @@ void main() {
     expect(settings.captionSize, CaptionSize.large);
     await tapVisible(tester, find.text('Translucent'));
     expect(settings.captionBackground, CaptionBackground.translucent);
+  });
+
+  testWidgets('Only with headphones shows under Background audio when on', (
+    tester,
+  ) async {
+    await pumpSettings(
+      tester,
+      VideoSettings(settingsStore: settings, isAndroid: true, isIOS: false),
+      settings: settings,
+      auth: auth,
+    );
+    expect(find.text('Only with headphones'), findsNothing);
+    await tapVisible(tester, find.text('Background audio'));
+    expect(settings.backgroundAudio, isTrue);
+    await tapVisible(tester, find.text('Only with headphones'));
+    expect(settings.backgroundAudioHeadphonesOnly, isTrue);
+    expect(
+      find.text(
+        'Pauses the live stream when you leave the app with no headphones '
+        'connected.',
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Video elsewhere than Android: no Android-only setting', (

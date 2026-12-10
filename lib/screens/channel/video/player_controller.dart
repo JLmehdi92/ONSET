@@ -32,6 +32,7 @@ abstract class PlayerController {
   // Actions
   void handleVideoTap();
   void handleToggleOverlay();
+  void holdOverlayUntil(Future<void> done);
   void handlePausePlay();
   Future<void> handleRefresh();
   void requestPictureInPicture();
@@ -79,3 +80,7 @@ ContentGate followContentGate(ContentGate current, ContentGate reported) =>
     current == ContentGate.covering && reported == ContentGate.pending
     ? ContentGate.covering
     : reported;
+
+abstract interface class StreamInfoStatus {
+  bool get infoUnavailable;
+}

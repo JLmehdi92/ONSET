@@ -1,27 +1,40 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:mobx/mobx.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/community_points.dart';
+import 'package:onset/models/drop_campaign.dart';
+import 'package:onset/models/resub_notification.dart';
 import 'package:onset/models/watch_streak.dart';
+import 'package:onset/screens/channel/chat/widgets/community_goals_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/community_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/drops_card.dart';
+import 'package:onset/screens/channel/chat/widgets/leaderboards_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/points_intro.dart';
+import 'package:onset/screens/channel/chat/widgets/prediction_dialogs.dart';
+import 'package:onset/screens/channel/chat/widgets/resub_share_card.dart';
+import 'package:onset/screens/channel/chat/widgets/reward_celebration.dart';
+import 'package:onset/screens/channel/chat/widgets/viewer_rewards.dart';
 import 'package:onset/screens/channel/stores/channel_events_store.dart';
+import 'package:onset/screens/settings/account/twitch_tv_connect_sheet.dart';
+import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/theme.dart';
+import 'package:onset/utils/image_size.dart';
+import 'package:onset/utils/settings_lookup.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
 import 'package:onset/widgets/sheet/onset_panel.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// The channel points panel: balance, what the channel offers, and any
 /// prediction running.
-///
-/// Spending is done with the viewer's own credential, which is what any
-/// official client does on their behalf. Twitch guards some of these mutations
-/// with an integrity attestation — measured, not assumed: `claimCommunityPoints`
-/// answers "failed integrity check" without one. Nothing here tries to satisfy
-/// that check; a refusal is reported as a refusal.
 ///
 /// Built for a landscape tablet, where this opens over a chat column narrow
 /// enough that the message box is already collapsing: the panel is height-capped
@@ -63,6 +76,11 @@ class ChannelPointsSheet extends StatelessWidget {
         points: events.points,
         store: events,
         watchStreak: events.watchStreak,
+        resub: events.canShareResub && !events.sharingResub
+            ? events.resubNotification
+            : null,
+        bitsBalance: events.bitsBalance,
+        giftedHere: events.giftedSinceJoining,
       ),
     );
   }
@@ -75,13 +93,122 @@ class _Panel extends StatefulWidget {
   /// The viewer's watch streak here, which Twitch shows atop this panel.
   final WatchStreak? watchStreak;
 
-  const _Panel({required this.points, required this.store, this.watchStreak});
+  final ResubNotification? resub;
+
+  final int? bitsBalance;
+  final int giftedHere;
+
+  const _Panel({
+    required this.points,
+    required this.store,
+    this.watchStreak,
+    this.resub,
+    this.bitsBalance,
+    this.giftedHere = 0,
+  });
 
   @override
   State<_Panel> createState() => _PanelState();
 }
 
 class _PanelState extends State<_Panel> {
+  Future<void> _shareStreak(ChannelEventsStore events) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final l = context.l10n;
+    final outcome = await events.shareWatchStreak();
+    if (outcome == null || messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome == ViewerActionOutcome.done
+                ? l.streakSharedInChat
+                : l.viewerActionResult(status: outcome.name),
+          ),
+        ),
+      );
+  }
+
+  Future<void> _claimDrop(ChannelEventsStore events, TimedDrop drop) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final l = context.l10n;
+    final result = await events.claimDrop(drop);
+    if (result == null || messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(l.dropClaimResult(status: result.name))),
+      );
+  }
+
+  Future<void> _openChests(
+    BuildContext context,
+    ChannelEventsStore events,
+  ) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final l = context.l10n;
+    final opening = await events.openChests();
+    if (opening == null || !mounted) return;
+    if (opening.outcome != ViewerActionOutcome.done) {
+      if (messenger == null || !messenger.mounted) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(l.hypeChestsOpenFailed(status: opening.outcome.name)),
+            action: opening.outcome == ViewerActionOutcome.integrityRefused
+                ? twitchTvConnectSnackAction(messenger.context)
+                : null,
+          ),
+        );
+      return;
+    }
+    unawaited(HapticFeedback.heavyImpact());
+    await showOnsetSheet<void>(
+      context: this.context,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (_) => ChestRevealSheet(revealed: opening.revealed),
+    );
+  }
+
+  Future<void> _claimMoment(ChannelEventsStore events) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final l = context.l10n;
+    final result = await events.claimMoment();
+    if (result == null || messenger == null || !messenger.mounted) return;
+    _say(
+      messenger,
+      l.momentClaimResult(status: result.name),
+      success: result.isClaimed,
+    );
+  }
+
+  Future<void> _shareResub(ChannelEventsStore events) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final l = context.l10n;
+    final message = await showDialog<String>(
+      context: context,
+      builder: (_) => const ResubShareDialog(),
+    );
+    if (message == null) return;
+    final outcome = await events.shareResub(message: message);
+    if (outcome == null || messenger == null || !messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            outcome == ViewerActionOutcome.done
+                ? l.resubSharedInChat
+                : l.viewerActionResult(status: outcome.name),
+          ),
+        ),
+      );
+  }
+
+  SettingsStore? get _settings => maybeSettings(context);
+
   /// The outcome being bet on inside a tablet panel
   /// (the bet replaces the list in the same panel).
   PredictionOutcome? _betOn;
@@ -90,21 +217,36 @@ class _PanelState extends State<_Panel> {
   /// prediction must not send the old outcome against the new event.
   String? _betPrediction;
 
+  PredictionAccess _betAccess = PredictionAccess.unknown;
+
+  String _pointsName() =>
+      widget.points.pointsName ?? context.l10n.predictionPointsFallback;
+
   Future<void> _bet(
-    BuildContext context,
     ChannelEventsStore events,
     Prediction prediction,
     PredictionOutcome outcome,
   ) async {
+    final access = await events.predictionAccess(prediction.id);
+    if (!mounted) return;
+    if (access.restriction == PredictionRestriction.moderator &&
+        !await _confirmModerator(events, prediction)) {
+      return;
+    }
+    if (!mounted) return;
+    if (access.isSpectator) {
+      await _predict(events, prediction, outcome, 0, access);
+      return;
+    }
     final balance = widget.points.balance ?? 0;
     if (SheetPresentation.isPanel(context)) {
       setState(() {
         _betOn = outcome;
         _betPrediction = prediction.id;
+        _betAccess = access;
       });
       return;
     }
-    final messenger = ScaffoldMessenger.of(context);
     final stake = await showOnsetSheet<int>(
       context: context,
       panel: true,
@@ -115,13 +257,106 @@ class _PanelState extends State<_Panel> {
         onBet: (stake) => Navigator.of(context).pop(stake),
       ),
     );
-    if (stake == null) return;
-    final result = await events.placePrediction(
+    if (stake == null || !mounted) return;
+    await _predict(events, prediction, outcome, stake, access);
+  }
+
+  Future<bool> _confirmModerator(
+    ChannelEventsStore events,
+    Prediction prediction,
+  ) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (_) => PredictionModeratorDialog(
+          creator: predictionCreatorOf(
+            prediction,
+            channelId: events.channelId,
+            viewerId: events.viewerId,
+          ),
+          creatorName: prediction.creatorName,
+        ),
+      ) ==
+      true;
+
+  Future<bool> _confirmTerms(
+    PredictionOutcome outcome,
+    int stake,
+    PredictionAccess access, {
+    bool showTerms = false,
+  }) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (_) => PredictionTermsDialog(
+          outcome: outcome.title,
+          stake: stake,
+          stakeLabel: ChannelPointsSheet.formatPoints(stake),
+          pointsName: _pointsName(),
+          restriction: access.restriction,
+          showTerms: showTerms || access.needsTerms,
+        ),
+      ) ==
+      true;
+
+  Future<bool> _acceptTerms(
+    ChannelEventsStore events,
+    ScaffoldMessengerState messenger,
+    PredictionAccess access,
+  ) async {
+    final accepted = await events.acceptPredictionTerms(
+      temporaryBadgeEnabled: access.temporaryBadgeEnabled,
+    );
+    if (!accepted.isSuccess) _report(messenger, accepted);
+    return accepted.isSuccess;
+  }
+
+  Future<bool> _predict(
+    ChannelEventsStore events,
+    Prediction prediction,
+    PredictionOutcome outcome,
+    int stake,
+    PredictionAccess access,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final pointsName = _pointsName();
+    if (stake == 0 || access.needsTerms) {
+      if (!await _confirmTerms(outcome, stake, access)) return false;
+      if (access.needsTerms && !await _acceptTerms(events, messenger, access)) {
+        return false;
+      }
+    }
+    Future<PointsActionResult> send() => events.placePrediction(
       eventId: prediction.id,
       outcomeId: outcome.id,
       points: stake,
     );
-    _report(messenger, result);
+    var result = await send();
+    final kind = predictionRefusalKind(result.rawCode);
+    if (kind == 'regionLocked' || kind == 'categoryLocked') {
+      events.rememberPredictionRestriction(
+        prediction.id,
+        predictionRestrictionOf(result.rawCode),
+      );
+    }
+    if (kind == 'mustAcceptTerms' &&
+        mounted &&
+        await _confirmTerms(outcome, stake, access, showTerms: true) &&
+        await _acceptTerms(events, messenger, access)) {
+      result = await send();
+    }
+    if (messenger.mounted) {
+      _say(
+        messenger,
+        predictionResultText(
+          messenger.context.l10n,
+          result,
+          outcome: outcome.title,
+          stake: stake,
+          pointsName: pointsName,
+        ),
+        success: result.isSuccess,
+      );
+    }
+    return result.isSuccess;
   }
 
   @override
@@ -154,22 +389,16 @@ class _PanelState extends State<_Panel> {
           _betOn = null;
           _betPrediction = null;
         }),
-        onBet: (stake) {
-          // The panel closes with the bet, as the sheet does.
+        onBet: (stake) async {
           final navigator = Navigator.of(context);
-          final messenger = ScaffoldMessenger.of(context);
-          navigator.pop();
-          unawaited(
-            events
-                .placePrediction(
-                  eventId: prediction.id,
-                  outcomeId: betOn.id,
-                  points: stake,
-                )
-                .then((result) {
-                  _report(messenger, result);
-                }),
+          final sent = await _predict(
+            events,
+            prediction,
+            betOn,
+            stake,
+            _betAccess,
           );
+          if (sent && mounted) navigator.pop();
         },
       );
     }
@@ -203,6 +432,7 @@ class _PanelState extends State<_Panel> {
                     points.pointsImageUrlAt(4)!,
                     width: 20,
                     height: 20,
+                    cacheWidth: decodeSize(context, 20),
                     errorBuilder: (_, _, _) => _PointsRing(size: 20),
                   )
                 else
@@ -237,6 +467,90 @@ class _PanelState extends State<_Panel> {
               shrinkWrap: !panel,
               padding: const EdgeInsets.only(bottom: 20),
               children: [
+                if (_settings case final settings?
+                    when !settings.pointsIntroSeen)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: PointsIntroCard(
+                      onDismiss: () => setState(
+                        () =>
+                            runInAction(() => settings.pointsIntroSeen = true),
+                      ),
+                      onLearnMore: () => showPointsEarnSheet(context),
+                    ),
+                  ),
+                if (widget.resub case final resub? when events != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: ResubShareCard(
+                      resub: resub,
+                      onShare: () => _shareResub(events),
+                    ),
+                  ),
+                if (events != null)
+                  Observer(
+                    builder: (_) => events.dropCampaigns.isEmpty
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: DropsCard(
+                              campaigns: events.dropCampaigns,
+                              claimingDropId: events.claimingDropId,
+                              onClaim: (drop) => _claimDrop(events, drop),
+                              onLinkAccount: (url) => launchUrl(
+                                url,
+                                mode: LaunchMode.externalApplication,
+                              ),
+                            ),
+                          ),
+                  ),
+                if (events != null)
+                  Observer(
+                    builder: (_) =>
+                        events.moment == null || !events.canClaimMoments
+                        ? const SizedBox.shrink()
+                        : Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: CommunityMomentCard(
+                              onClaim: events.claimingMoment
+                                  ? null
+                                  : () => _claimMoment(events),
+                            ),
+                          ),
+                  ),
+                if (events != null)
+                  Observer(
+                    builder: (_) => switch (events.weeklyRewards) {
+                      final rewards? => Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: WeeklyRewardsCard(rewards: rewards),
+                      ),
+                      null => const SizedBox.shrink(),
+                    },
+                  ),
+                if (events != null)
+                  Observer(
+                    builder: (_) => switch (events.legendaryCollection) {
+                      final collection? => Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                        child: HypeChestsCard(
+                          collection: collection,
+                          opening: events.openingChests,
+                          onOpen: events.canOpenChests
+                              ? () => unawaited(_openChests(context, events))
+                              : null,
+                          onSeeCollection: () => showOnsetSheet<void>(
+                            context: context,
+                            panel: true,
+                            constraints: const BoxConstraints(maxWidth: 560),
+                            builder: (_) =>
+                                HypeChestsSheet(collection: collection),
+                          ),
+                        ),
+                      ),
+                      null => const SizedBox.shrink(),
+                    },
+                  ),
                 if (widget.watchStreak case final streak?)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -245,6 +559,29 @@ class _PanelState extends State<_Panel> {
                       live: events?.isChannelLive?.call() ?? true,
                       channelName:
                           events?.channelName ?? events?.channelLogin ?? '',
+                      onShare:
+                          events != null &&
+                              events.canShareWatchStreak &&
+                              !events.sharingWatchStreak
+                          ? () => _shareStreak(events)
+                          : null,
+                    ),
+                  ),
+
+                if (widget.watchStreak == null &&
+                    events != null &&
+                    points.balance != null)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: StreakHelpCard(),
+                  ),
+
+                if (widget.bitsBalance != null || widget.giftedHere > 0)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: ViewerTallies(
+                      bitsBalance: widget.bitsBalance,
+                      giftedHere: widget.giftedHere,
                     ),
                   ),
 
@@ -275,8 +612,7 @@ class _PanelState extends State<_Panel> {
                     // Only an open prediction takes bets. A locked one still
                     // shows its odds, which is why it is rendered at all.
                     onBet: prediction.isOpen && canSpend
-                        ? (outcome) =>
-                              _bet(context, events, prediction, outcome)
+                        ? (outcome) => _bet(events, prediction, outcome)
                         : null,
                   ),
                 ],
@@ -292,6 +628,58 @@ class _PanelState extends State<_Panel> {
                   ),
                 ],
 
+                if (events != null && events.hasCommunityGoals)
+                  SheetRow(
+                    key: const ValueKey('points-community'),
+                    glyph: SheetGlyphKind.people,
+                    label: context.l10n.communityTabTitle,
+                    end: SheetRowEnd.chevron,
+                    onTap: () => showOnsetSheet<void>(
+                      context: context,
+                      panel: true,
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      builder: (sheetContext) => CommunitySheet(
+                        loadChallenges: events.loadCommunityGoals,
+                        loadLeaderboards: events.loadLeaderboards,
+                        creatorGoals: () => events.goals,
+                        contribute: events.contributeToGoal,
+                        balance: () => events.points.balance,
+                        onSeeAllSupporters: () => showLeaderboards(
+                          sheetContext,
+                          events.loadLeaderboards,
+                        ),
+                      ),
+                    ),
+                  ),
+                if (events != null && events.hasCommunityGoals)
+                  SheetRow(
+                    key: const ValueKey('points-community-goals'),
+                    glyph: SheetGlyphKind.star,
+                    label: context.l10n.communityGoalsTitle,
+                    end: SheetRowEnd.chevron,
+                    onTap: () => showCommunityGoals(
+                      context,
+                      load: events.loadCommunityGoals,
+                      contribute: events.contributeToGoal,
+                      balance: () => events.points.balance,
+                    ),
+                  ),
+                if (events != null && events.hasLeaderboards)
+                  SheetRow(
+                    key: const ValueKey('points-leaderboards'),
+                    glyph: SheetGlyphKind.trophy,
+                    label: context.l10n.leaderboardsTitle,
+                    end: SheetRowEnd.chevron,
+                    onTap: () =>
+                        showLeaderboards(context, events.loadLeaderboards),
+                  ),
+                SheetRow(
+                  key: const ValueKey('points-how-to-earn'),
+                  glyph: SheetGlyphKind.coin,
+                  label: context.l10n.pointsHowToEarn,
+                  end: SheetRowEnd.chevron,
+                  onTap: () => showPointsEarnSheet(context),
+                ),
                 if (points.rewards.isEmpty && prediction == null)
                   Padding(
                     padding: const EdgeInsets.all(16),
@@ -339,19 +727,35 @@ class WatchStreakCard extends StatelessWidget {
     required this.streak,
     required this.live,
     required this.channelName,
+    this.onShare,
   });
 
   final WatchStreak streak;
   final bool live;
   final String channelName;
+  final VoidCallback? onShare;
+
+  static const shareKey = ValueKey('watch-streak-share');
+  static const helpKey = ValueKey('watch-streak-help');
+  static const helpBodyKey = ValueKey('watch-streak-help-body');
+
+  bool get _countingDown =>
+      !live &&
+      streak.state == WatchStreakState.suspended &&
+      streak.expiresAt != null;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _EverySecond(
+    ticking: _countingDown,
+    builder: (now) => _card(context, now),
+  );
+
+  Widget _card(BuildContext context, DateTime now) {
     final colors = SheetColors.of(context);
     final copy = streak.copy(
       live: live,
       channelName: channelName,
-      now: DateTime.now(),
+      now: now,
       l: context.l10n,
     );
     final next = streak.threshold;
@@ -437,6 +841,28 @@ class WatchStreakCard extends StatelessWidget {
                   color: colors.body,
                 ),
               ),
+            if (onShare case final share?)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: TextButton(
+                  key: shareKey,
+                  onPressed: share,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    backgroundColor: SheetColors.accentOf(context),
+                    foregroundColor: SheetColors.onAccentOf(context),
+                    shape: const StadiumBorder(),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontFamily: OnsetTokens.bodyFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  child: Text(context.l10n.streakShareInChat),
+                ),
+              ),
             Text(
               context.l10n.pointsStreakNote,
               style: TextStyle(
@@ -446,9 +872,132 @@ class WatchStreakCard extends StatelessWidget {
                 color: colors.tertiary,
               ),
             ),
+            const StreakHelp(),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _EverySecond extends StatefulWidget {
+  const _EverySecond({required this.ticking, required this.builder});
+
+  final bool ticking;
+  final Widget Function(DateTime now) builder;
+
+  @override
+  State<_EverySecond> createState() => _EverySecondState();
+}
+
+class _EverySecondState extends State<_EverySecond> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(_EverySecond oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ticking != widget.ticking) _follow();
+  }
+
+  void _follow() {
+    _timer?.cancel();
+    _timer = widget.ticking
+        ? Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}))
+        : null;
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(clock.now());
+}
+
+class StreakHelpCard extends StatelessWidget {
+  const StreakHelpCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SheetColors.of(context);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.well,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: colors.hairline,
+          width: OnsetTokens.hairlineWidth,
+        ),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        child: StreakHelp(),
+      ),
+    );
+  }
+}
+
+class StreakHelp extends StatefulWidget {
+  const StreakHelp({super.key});
+
+  @override
+  State<StreakHelp> createState() => _StreakHelpState();
+}
+
+class _StreakHelpState extends State<StreakHelp> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SheetColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton(
+          key: WatchStreakCard.helpKey,
+          onPressed: () => setState(() => _open = !_open),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            padding: EdgeInsets.zero,
+            foregroundColor: colors.secondary,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            textStyle: const TextStyle(
+              fontFamily: OnsetTokens.bodyFamily,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          child: Semantics(
+            expanded: _open,
+            child: Text(context.l10n.streakHelpTitle),
+          ),
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topLeft,
+          child: _open
+              ? Text(
+                  context.l10n.streakHelpBody,
+                  key: WatchStreakCard.helpBodyKey,
+                  style: TextStyle(
+                    fontFamily: OnsetTokens.bodyFamily,
+                    fontSize: 12.5,
+                    height: 1.45,
+                    color: colors.body,
+                  ),
+                )
+              : const SizedBox(width: double.infinity),
+        ),
+      ],
     );
   }
 }
@@ -468,15 +1017,30 @@ class WatchStreakCard extends StatelessWidget {
 /// messenger is not.
 void _report(ScaffoldMessengerState messenger, PointsActionResult result) {
   if (!messenger.mounted) return;
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(result.text(messenger.context.l10n)),
-        duration: Duration(seconds: result.isSuccess ? 2 : 6),
-      ),
-    );
+  _say(
+    messenger,
+    result.text(messenger.context.l10n),
+    success: result.isSuccess,
+    action: result.status == PointsActionStatus.integrityRefused
+        ? twitchTvConnectSnackAction(messenger.context)
+        : null,
+  );
 }
+
+void _say(
+  ScaffoldMessengerState messenger,
+  String text, {
+  required bool success,
+  SnackBarAction? action,
+}) => messenger
+  ..hideCurrentSnackBar()
+  ..showSnackBar(
+    SnackBar(
+      content: Text(text),
+      duration: Duration(seconds: success ? 2 : 6),
+      action: action,
+    ),
+  );
 
 /// The bonus chest, shown only while Twitch is actually offering one.
 ///
@@ -493,10 +1057,6 @@ class _ClaimButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Observer(
     builder: (context) {
-      // Measured on 2026-07-31 with a real token: Twitch answers
-      // `failed integrity check`. Once it has said no, the button stops
-      // inviting a retry — eight taps in twelve seconds were all refused, and
-      // a control that keeps offering an impossible action is a lie.
       final blocked = store.isIntegrityBlocked(claimAction);
       final colors = SheetColors.of(context);
 
@@ -546,8 +1106,40 @@ class _ClaimButton extends StatelessWidget {
 
   Future<void> _claim(BuildContext context) async {
     final messenger = ScaffoldMessenger.of(context);
+    final overlay = Overlay.maybeOf(context);
+    final box = context.findRenderObject();
+    final before = store.points.balance;
     final result = await store.claimBonus();
     _report(messenger, result);
+    final after = store.points.balance;
+    if (!result.isSuccess || before == null || after == null) return;
+    final gained = after - before;
+    if (gained <= 0 || overlay == null || box is! RenderBox) return;
+    if (!box.attached) return;
+    _celebrate(overlay, box, gained);
+  }
+
+  static void _celebrate(OverlayState overlay, RenderBox anchor, int points) {
+    final origin = anchor.localToGlobal(
+      anchor.size.topCenter(Offset.zero),
+      ancestor: overlay.context.findRenderObject(),
+    );
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: origin.dx - 60,
+        top: origin.dy - 72,
+        child: IgnorePointer(
+          child: PointsBurst(
+            points: points,
+            onDone: () {
+              if (entry.mounted) entry.remove();
+            },
+          ),
+        ),
+      ),
+    );
+    overlay.insert(entry);
   }
 }
 
@@ -1010,11 +1602,11 @@ class RewardRow extends StatelessWidget {
     final events = store;
     // Out of reach means no tap target: offering one that can only fail is
     // worse than offering none.
-    if (events == null ||
-        !reward.affordableWith(balance) ||
-        !reward.isRedeemable) {
-      return null;
+    if (events == null || !reward.affordableWith(balance)) return null;
+    if (needsEmoteChoice(reward) && events.canUnlockEmotes) {
+      return () => _chooseAndUnlock(context, events);
     }
+    if (!reward.isRedeemable) return null;
     return () => _confirmAndRedeem(context, events);
   }
 
@@ -1060,6 +1652,7 @@ class RewardRow extends StatelessWidget {
                           : Image.network(
                               reward.imageUrl!,
                               fit: BoxFit.cover,
+                              cacheWidth: decodeSize(context, panel ? 34 : 36),
                               errorBuilder: (_, _, _) =>
                                   const SizedBox.shrink(),
                             ),
@@ -1121,6 +1714,31 @@ class RewardRow extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _chooseAndUnlock(
+    BuildContext context,
+    ChannelEventsStore events,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final emoteId = await showOnsetSheet<String>(
+      context: context,
+      panel: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (sheetContext) => EmoteUnlockSheet(
+        reward: reward,
+        load: events.loadUnlockableEmotes,
+        onUnlock: (id) => Navigator.of(sheetContext).pop(id),
+      ),
+    );
+    if (emoteId == null) return;
+    final result = await events.unlockChosenEmote(reward, emoteId);
+    if (!messenger.mounted) return;
+    if (result.isSuccess) {
+      _say(messenger, messenger.context.l10n.emoteUnlockDone, success: true);
+    } else {
+      _report(messenger, result);
+    }
   }
 
   Future<void> _confirmAndRedeem(
@@ -1192,6 +1810,7 @@ class _RedeemDialogState extends State<_RedeemDialog> {
             : Image.network(
                 widget.reward.imageUrl!,
                 fit: BoxFit.cover,
+                cacheWidth: decodeSize(context, 40),
                 errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
       ),
@@ -1222,6 +1841,56 @@ class _RedeemDialogState extends State<_RedeemDialog> {
               ? null
               : () => Navigator.of(context).pop(_controller.text.trim()),
         ),
+      ],
+    );
+  }
+}
+
+class ViewerTallies extends StatelessWidget {
+  const ViewerTallies({super.key, this.bitsBalance, this.giftedHere = 0});
+
+  final int? bitsBalance;
+  final int giftedHere;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = SheetColors.of(context);
+    final l = context.l10n;
+    final style = SheetText.body.copyWith(color: colors.secondary);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        if (bitsBalance case final bits?)
+          Row(
+            key: const ValueKey('viewer-bits'),
+            spacing: 6,
+            children: [
+              SheetGlyph(SheetGlyphKind.coin, color: colors.secondary),
+              Flexible(
+                child: Text(
+                  l.pointsBitsBalance(
+                    bits: ChannelPointsSheet.formatPoints(bits),
+                  ),
+                  style: style,
+                ),
+              ),
+            ],
+          ),
+        if (giftedHere > 0)
+          Row(
+            key: const ValueKey('viewer-gifts'),
+            spacing: 6,
+            children: [
+              SheetGlyph(SheetGlyphKind.gift, color: colors.secondary),
+              Flexible(
+                child: Text(
+                  l.pointsGiftedHere(count: giftedHere),
+                  style: style,
+                ),
+              ),
+            ],
+          ),
       ],
     );
   }

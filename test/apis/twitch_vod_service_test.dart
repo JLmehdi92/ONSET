@@ -371,6 +371,152 @@ void main() {
     });
   });
 
+  group('getCollectionVideos', () {
+    test('reads the videos in order and skips broken ones', () async {
+      reply({
+        'data': {
+          'collection': {
+            'items': {
+              'edges': [
+                {
+                  'node': {
+                    'id': '2',
+                    'title': 'Second',
+                    'lengthSeconds': 60,
+                    'createdAt': '2026-01-01T00:00:00Z',
+                    'viewCount': 1,
+                    'owner': {'id': '1', 'login': 'a', 'displayName': 'A'},
+                  },
+                },
+                {'node': {'title': 'no id'}},
+              ],
+            },
+          },
+        },
+      });
+
+      final videos = await service.getCollectionVideos('abc');
+
+      expect(videos.map((v) => v.id), ['2']);
+    });
+
+    test('never throws and refuses a bad id without asking', () async {
+      reply(vodCommentsServiceErrorResponse);
+
+      expect(await service.getCollectionVideos('abc'), isEmpty);
+      final asked = gqlRequests.length;
+      expect(await service.getCollectionVideos('bad/id'), isEmpty);
+      expect(gqlRequests.length, asked);
+    });
+  });
+
+  group('getChannelCollections', () {
+    test('reads each collection with its first video and count', () async {
+      reply({
+        'data': {
+          'user': {
+            'collections': {
+              'edges': [
+                {
+                  'node': {
+                    'id': 'Ab_1',
+                    'title': 'Speedruns',
+                    'thumbnailURL': 'https://example.com/t.jpg',
+                    'updatedAt': '2026-02-01T00:00:00Z',
+                    'lengthSeconds': 7200,
+                    'items': {
+                      'totalCount': 12,
+                      'edges': [
+                        {
+                          'node': {'id': '1000000009'},
+                        },
+                      ],
+                    },
+                  },
+                },
+                {
+                  'node': {
+                    'id': 'empty',
+                    'title': 'Nothing',
+                    'items': {'totalCount': 0, 'edges': <Object>[]},
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      final collections = await service.getChannelCollections('42');
+
+      expect(collections, hasLength(1));
+      final first = collections!.single;
+      expect(first.id, 'Ab_1');
+      expect(first.title, 'Speedruns');
+      expect(first.itemCount, 12);
+      expect(first.firstVideoId, '1000000009');
+      expect(first.thumbnailUrl, 'https://example.com/t.jpg');
+      expect(first.lengthSeconds, 7200);
+      expect((gqlRequests.last.data as Map)['operationName'], 'ChannelCollections');
+      expect((gqlRequests.last.data as Map)['variables'], {'channelId': '42'});
+    });
+
+    test('answers null on any error and never asks for a bad id', () async {
+      reply(vodCommentsServiceErrorResponse);
+
+      expect(await service.getChannelCollections('42'), isNull);
+      final asked = gqlRequests.length;
+      expect(await service.getChannelCollections('4/2'), isNull);
+      expect(gqlRequests.length, asked);
+    });
+  });
+
+  group('getChapters', () {
+    test('parses game chapters in order', () async {
+      reply({
+        'data': {
+          'video': {
+            'moments': {
+              'edges': [
+                {
+                  'node': {
+                    'positionMilliseconds': 600000,
+                    'durationMilliseconds': 300000,
+                    'details': {
+                      'game': {'id': '2', 'displayName': 'Chess'},
+                    },
+                  },
+                },
+                {
+                  'node': {
+                    'positionMilliseconds': 0,
+                    'durationMilliseconds': 600000,
+                    'details': {
+                      'game': {'id': '1', 'displayName': 'Just Chatting'},
+                    },
+                  },
+                },
+                {'node': 'broken'},
+              ],
+            },
+          },
+        },
+      });
+
+      final chapters = await service.getChapters('v1000000001');
+
+      expect(chapters.map((c) => c.title), ['Just Chatting', 'Chess']);
+      expect(chapters.last.start, const Duration(minutes: 10));
+      expect(gqlRequests.single.data['variables'], {'id': '1000000001'});
+    });
+
+    test('never throws', () async {
+      reply(vodCommentsServiceErrorResponse);
+
+      expect(await service.getChapters('1'), isEmpty);
+    });
+  });
+
   group('getVodUsherUrl', () {
     test('builds the usher vod url with the exact parameters', () async {
       reply(vodTokenResponse);
@@ -765,6 +911,22 @@ void main() {
       );
     });
 
+    test('maps the proxy, Wi-Fi and device refusals', () async {
+      for (final (code, problem) in [
+        ('anonymizer_blocked', VodPlaybackProblem.proxyDetected),
+        ('cellular_geoblocked', VodPlaybackProblem.wifiRequired),
+        ('no_cdm_specified', VodPlaybackProblem.unsupportedDevice),
+      ]) {
+        adapter.onGet(
+          url,
+          (s) => s.reply(403, [
+            {'error': 'Refused', 'error_code': code, 'type': 'error'},
+          ]),
+        );
+        expect(await service.diagnoseVodPlaylist(url), problem, reason: code);
+      }
+    });
+
     test('never fetches anything but usher', () async {
       expect(
         await service.diagnoseVodPlaylist('https://evil.example/vod/1.m3u8'),
@@ -867,6 +1029,109 @@ void main() {
         service.getCategoryVideos('1'),
         throwsA(isA<VodApiException>()),
       );
+    });
+  });
+
+  group('firstVideoOfCollection', () {
+    test("the first video's id, anonymously", () async {
+      reply({
+        'data': {
+          'collection': {
+            'items': {
+              'edges': [
+                {
+                  'node': {'id': '1000000009'},
+                },
+              ],
+            },
+          },
+        },
+      });
+
+      expect(await service.firstVideoOfCollection('Ab_1-x'), '1000000009');
+      expect(lastVariables(), {'id': 'Ab_1-x'});
+      expect((gqlRequests.last.data as Map)['query'], contains('collection('));
+      expect(gqlRequests.last.headers['Authorization'], isNull);
+    });
+
+    test('an empty, missing or unreadable collection is null', () async {
+      for (final body in [
+        {
+          'data': {
+            'collection': {
+              'items': {'edges': <Object>[]},
+            },
+          },
+        },
+        {
+          'data': {'collection': null},
+        },
+        {
+          'errors': [
+            {'message': 'boom'},
+          ],
+        },
+        {'data': 'junk'},
+      ]) {
+        reply(body);
+        expect(await service.firstVideoOfCollection('a'), isNull);
+      }
+    });
+
+    test('a malformed id is never sent', () async {
+      expect(await service.firstVideoOfCollection('a/b'), isNull);
+      expect(gqlRequests, isEmpty);
+    });
+  });
+
+  group('paid promotion', () {
+    test('a stream that discloses it', () async {
+      reply({
+        'data': {
+          'user': {
+            'id': '42',
+            'stream': {
+              'contentPolicyProperties': {'hasBrandedContent': true},
+            },
+          },
+        },
+      });
+      expect(await service.streamHasPaidPromotion('42'), isTrue);
+      expect(lastVariables(), {'channelId': '42'});
+      expect(gqlRequests.last.headers['Authorization'], isNull);
+    });
+
+    test('a video that discloses it', () async {
+      reply({
+        'data': {
+          'video': {
+            'contentPolicyProperties': {'hasBrandedContent': true},
+          },
+        },
+      });
+      expect(await service.vodHasPaidPromotion('v1000000001'), isTrue);
+      expect(lastVariables(), {'vodId': '1000000001'});
+    });
+
+    test('anything else is false, never an error', () async {
+      for (final body in [
+        {
+          'data': {
+            'user': {'stream': null},
+          },
+        },
+        {
+          'errors': [
+            {'message': 'Cannot query field'},
+          ],
+        },
+        {'data': 'junk'},
+      ]) {
+        reply(body);
+        expect(await service.streamHasPaidPromotion('42'), isFalse);
+        expect(await service.vodHasPaidPromotion('1'), isFalse);
+      }
+      expect(await service.streamHasPaidPromotion('x y'), isFalse);
     });
   });
 }

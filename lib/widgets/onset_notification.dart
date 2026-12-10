@@ -59,9 +59,16 @@ class OnsetNotification extends StatelessWidget {
             gradientDirection: showGradient
                 ? GradientDirection.up
                 : GradientDirection.none,
+            onlyWhenSettled: true,
             padding: padding,
             child: row,
           );
+
+    final announced = Semantics(
+      container: true,
+      liveRegion: true,
+      child: notificationContent,
+    );
 
     // Make it dismissible with swipe gesture if onDismissed is provided
     if (onDismissed != null) {
@@ -69,10 +76,10 @@ class OnsetNotification extends StatelessWidget {
         key: ValueKey(message),
         onDismissed: (_) => onDismissed!(),
         direction: DismissDirection.up,
-        child: notificationContent,
+        child: announced,
       );
     }
 
-    return notificationContent;
+    return announced;
   }
 }

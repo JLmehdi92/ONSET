@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/hype_train.dart';
+import 'package:onset/models/pinata.dart';
 import 'package:onset/screens/channel/hype_train/hype_train_math.dart';
 import 'package:onset/screens/channel/hype_train/stores/hype_train_store.dart';
 import 'package:onset/screens/channel/hype_train/widgets/hype_train_banner.dart';
@@ -10,6 +11,7 @@ import 'package:onset/screens/channel/hype_train/widgets/hype_train_copy.dart';
 import 'package:onset/screens/channel/hype_train/widgets/hype_train_palette.dart';
 import 'package:onset/screens/channel/hype_train/widgets/hype_train_tokens.dart';
 import 'package:onset/theme.dart';
+import 'package:onset/utils/image_size.dart';
 import 'package:onset/widgets/onset_cached_network_image.dart';
 
 /// Twitch's guide to hype trains.
@@ -153,6 +155,10 @@ class HypeTrainSheet extends StatelessWidget {
                   ),
                 ),
               ],
+              PinataDetails(
+                key: ValueKey('ht-pinata-${train.id}'),
+                load: store.loadPinata,
+              ),
               _padded(
                 top: HtDims.margin,
                 child: _UpcomingRewards(
@@ -358,7 +364,32 @@ class _VariantCard extends StatelessWidget {
                 ),
                 onLearnMore: onLearnMore,
               ),
-              if (mythic != null && mythic.pool.isNotEmpty) ...[
+              if (mythic?.selectedEmote case final chosen?) ...[
+                const SizedBox(height: HtDims.margin),
+                Row(
+                  key: const ValueKey('ht-mythic-chosen'),
+                  spacing: 8,
+                  children: [
+                    if (chosen.emoteUrl case final url?)
+                      OnsetCachedNetworkImage(
+                        imageUrl: url.toString(),
+                        width: HtDims.reward,
+                        height: HtDims.reward,
+                        memCacheHeight: decodeSize(context, HtDims.reward),
+                      ),
+                    Expanded(
+                      child: Text(
+                        context.l10n.htMythicChosen(
+                          name: chosen.token ?? chosen.id,
+                        ),
+                        style: HtType.bodySemibold.copyWith(
+                          color: neutrals.textAlt2,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ] else if (mythic != null && mythic.pool.isNotEmpty) ...[
                 const SizedBox(height: HtDims.margin),
                 _RewardRow(rewards: mythic.pool, locked: true),
               ],
@@ -447,7 +478,10 @@ class _ConductorCell extends StatelessWidget {
             key: const ValueKey('ht-conductor-badge'),
             dimension: HtDims.reward,
             child: badgeUrl != null
-                ? OnsetCachedNetworkImage(imageUrl: badgeUrl!)
+                ? OnsetCachedNetworkImage(
+                    imageUrl: badgeUrl!,
+                    memCacheHeight: decodeSize(context, HtDims.reward),
+                  )
                 : Icon(
                     bits ? Icons.diamond_rounded : Icons.star_rounded,
                     size: 20,
@@ -521,6 +555,7 @@ class _RewardRow extends StatelessWidget {
                     imageUrl: reward.emoteUrl.toString(),
                     width: HtDims.reward,
                     height: HtDims.reward,
+                    memCacheHeight: decodeSize(context, HtDims.reward),
                   ),
                   if (locked)
                     PositionedDirectional(
@@ -718,6 +753,101 @@ class _ApproachingDetails extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class PinataDetails extends StatefulWidget {
+  const PinataDetails({super.key, required this.load});
+
+  final Future<PinataState?> Function() load;
+
+  @override
+  State<PinataDetails> createState() => _PinataDetailsState();
+}
+
+class _PinataDetailsState extends State<PinataDetails> {
+  PinataState? _pinata;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.load().then((pinata) {
+      if (mounted) setState(() => _pinata = pinata);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pinata = _pinata;
+    if (pinata == null) return const SizedBox.shrink();
+    final l = context.l10n;
+    final neutrals = HtNeutrals.of(Theme.of(context).brightness);
+    final body = HtType.bodySmall.copyWith(color: neutrals.textBase);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        HtDims.margin,
+        HtDims.margin,
+        HtDims.margin,
+        0,
+      ),
+      child: DecoratedBox(
+        key: const ValueKey('pinata-card'),
+        decoration: BoxDecoration(
+          color: neutrals.backgroundAlt,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: neutrals.borderBase),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(HtDims.margin),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: HtDims.marginHalf,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) => Row(
+                  spacing: 8,
+                  children: [
+                    Icon(
+                      Icons.celebration_rounded,
+                      size: 22,
+                      color: neutrals.textAlt2,
+                    ),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          l.pinataTitle,
+                          style: HtType.bodySemibold.copyWith(
+                            color: neutrals.textAlt2,
+                          ),
+                        ),
+                      ),
+                    ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth / 2,
+                      ),
+                      child: Text(
+                        l.pinataStage(stage: pinata.stage),
+                        textAlign: TextAlign.end,
+                        style: HtType.bodySmall.copyWith(
+                          color: neutrals.textAlt,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Text(l.pinataBody, style: body),
+              Text(
+                l.pinataEligible(eligible: pinata.eligibility.name),
+                style: body.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

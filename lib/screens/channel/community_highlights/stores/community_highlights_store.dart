@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:mobx/mobx.dart';
 import 'package:onset/apis/base_api_client.dart' as api;
 import 'package:onset/apis/twitch_community_highlights_service.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/models/community_highlight_event.dart';
 import 'package:onset/models/community_highlights.dart';
 import 'package:onset/screens/channel/chat/gift_bomb_tracker.dart';
@@ -17,6 +18,19 @@ import 'package:onset/services/realtime/twitch_realtime_client.dart';
 import 'package:onset/services/telemetry.dart';
 
 part 'community_highlights_store.g.dart';
+
+typedef PollVoter =
+    Future<ViewerActionOutcome> Function({
+      required String pollId,
+      required String choiceId,
+    });
+
+typedef PinRemover = Future<ViewerActionOutcome> Function(String pinId);
+
+typedef RaidMembership =
+    Future<ViewerActionOutcome> Function(String raidId, {required bool join});
+
+typedef PollVote = ({String pollId, String choiceId});
 
 class CommunityHighlightsStore = CommunityHighlightsStoreBase
     with _$CommunityHighlightsStore;
@@ -39,6 +53,12 @@ abstract class CommunityHighlightsStoreBase with Store {
     ServerClock? serverClock,
     this.expandNew = false,
     this.onGoAlong,
+    this.isPinHidden,
+    this.onHidePin,
+    this.pollVoter,
+    this.raidMembership,
+    this.pinRemover,
+    this.canRemovePins,
   }) : _service = service,
        serverClock = serverClock ?? ServerClock() {
     for (final topic in HighlightTopic.values) {
@@ -74,6 +94,44 @@ abstract class CommunityHighlightsStoreBase with Store {
   /// New polls, predictions and raids arrive expanded (large screens); a
   /// pinned message never does, so it never holds a new one back.
   final bool expandNew;
+
+  final bool Function(String pinId)? isPinHidden;
+
+  final void Function(String pinId)? onHidePin;
+
+  final PollVoter? pollVoter;
+
+  final RaidMembership? raidMembership;
+
+  final PinRemover? pinRemover;
+
+  final bool Function()? canRemovePins;
+
+  var _unpinning = false;
+
+  bool get canUnpin =>
+      pinRemover != null && _pinned != null && (canRemovePins?.call() ?? false);
+
+  Future<ViewerActionOutcome?> unpin() async {
+    final remover = pinRemover;
+    final pin = _pinned;
+    if (_unpinning || remover == null || pin == null || !canUnpin) return null;
+    _unpinning = true;
+    try {
+      final outcome = await remover(pin.id);
+      if (outcome == ViewerActionOutcome.done) unawaited(_fetchPinned());
+      return outcome;
+    } finally {
+      _unpinning = false;
+    }
+  }
+
+  final _newPins = StreamController<PinnedChatMessage>.broadcast();
+
+  Stream<PinnedChatMessage> get newPins => _newPins.stream;
+
+  bool _hidden(String? pinId) =>
+      pinId != null && (isPinHidden?.call(pinId) ?? false);
 
   final _subscriptions = <RealtimeTopicSubscription>[];
   final _topicEvents = <StreamSubscription<RealtimeTopicEvent>>[];
@@ -178,9 +236,70 @@ abstract class CommunityHighlightsStoreBase with Store {
 
   /// Stays on this channel when the current raid leaves.
   @action
-  void stayOnRaid() {
+  Future<ViewerActionOutcome?> stayOnRaid() async {
     final raid = _nextRaid ?? _raid;
-    if (raid != null) _stayingFor = raid.raid.id;
+    if (raid == null) return null;
+    final id = raid.raid.id;
+    _stayingFor = id;
+    final outcome = await raidMembership?.call(id, join: false);
+    if (outcome != null &&
+        outcome != ViewerActionOutcome.done &&
+        _stayingFor == id) {
+      runInAction(() => _stayingFor = null);
+    }
+    return outcome;
+  }
+
+  @action
+  Future<ViewerActionOutcome?> joinRaidAgain() async {
+    final raid = _nextRaid ?? _raid;
+    if (raid == null ||
+        raid.raid.id != _stayingFor ||
+        raid.gone ||
+        raid.cancelled) {
+      return null;
+    }
+    _stayingFor = null;
+    return raidMembership?.call(raid.raid.id, join: true);
+  }
+
+  @readonly
+  PollVote? _pollVote;
+
+  @readonly
+  var _voting = false;
+
+  @computed
+  String? get votedChoiceId {
+    final vote = _pollVote;
+    return vote != null && vote.pollId == _poll?.id ? vote.choiceId : null;
+  }
+
+  @computed
+  bool get canVote {
+    final poll = _poll;
+    return pollVoter != null &&
+        poll != null &&
+        poll.isActive &&
+        votedChoiceId == null;
+  }
+
+  @action
+  Future<ViewerActionOutcome?> voteInPoll(String choiceId) async {
+    final poll = _poll;
+    final voter = pollVoter;
+    if (_voting || voter == null || poll == null || !canVote) return null;
+    if (!poll.choices.any((choice) => choice.id == choiceId)) return null;
+    _voting = true;
+    try {
+      final outcome = await voter(pollId: poll.id, choiceId: choiceId);
+      if (outcome == ViewerActionOutcome.done) {
+        runInAction(() => _pollVote = (pollId: poll.id, choiceId: choiceId));
+      }
+      return outcome;
+    } finally {
+      runInAction(() => _voting = false);
+    }
   }
 
   @readonly
@@ -204,11 +323,14 @@ abstract class CommunityHighlightsStoreBase with Store {
   @action
   void toggleExpanded() => _stack = _stack.toggleExpanded();
 
-  /// Hides the visible highlight for this session.
+  /// Hides the visible highlight for this session; a pinned message stays
+  /// hidden for good.
   @action
   void dismissCurrent() {
     final current = _stack.current;
-    if (current != null) _stack = _stack.dismiss(current.kind, current.id);
+    if (current == null) return;
+    if (current.kind == HighlightKind.pinned) onHidePin?.call(current.id);
+    _stack = _stack.dismiss(current.kind, current.id);
   }
 
   // --- Chat ----------------------------------------------------------------------
@@ -300,6 +422,13 @@ abstract class CommunityHighlightsStoreBase with Store {
         if (event is! PinUpdateEvent) _saw(HighlightTopic.pinned);
         final next = reducePinned(_nextPinned, event);
         if (next.refetch) unawaited(_fetchPinned());
+        final pin = next.pin;
+        if (event is PinEvent &&
+            pin != null &&
+            pin.id != _nextPinned?.id &&
+            !_hidden(pin.id)) {
+          _newPins.add(pin);
+        }
         if (!identical(next.pin, _nextPinned)) {
           _nextPinned = next.pin;
           _pinnedSticky = false;
@@ -384,10 +513,11 @@ abstract class CommunityHighlightsStoreBase with Store {
     var stack = _stack;
     stack = _sync(stack, HighlightKind.poll, _poll?.id);
     stack = _sync(stack, HighlightKind.prediction, _prediction?.id);
+    final pinId = _pinned?.id;
     stack = _sync(
       stack,
       HighlightKind.pinned,
-      _pinned?.id,
+      _hidden(pinId) ? null : pinId,
       sticky: _pinnedSticky,
     );
     stack = _sync(stack, HighlightKind.raid, _raid?.raid.id);
@@ -648,13 +778,31 @@ abstract class CommunityHighlightsStoreBase with Store {
         _changed(urgent: true);
       });
 
+  void handleAppBackground() {
+    _inBackground = true;
+    _updatePolling();
+  }
+
+  void handleAppResume() {
+    if (!_inBackground) return;
+    _inBackground = false;
+    _updatePolling();
+    for (final topic in {..._degraded}) {
+      if (topic != HighlightTopic.raid && !_gqlOff.contains(topic)) {
+        unawaited(_fetch(topic));
+      }
+    }
+  }
+
+  var _inBackground = false;
+
   /// GQL every 30 s for the kinds whose topic is unavailable.
   void _updatePolling() {
     final topics = {
       for (final topic in _degraded)
         if (topic != HighlightTopic.raid && !_gqlOff.contains(topic)) topic,
     };
-    if (_disposed || topics.isEmpty) {
+    if (_disposed || _inBackground || topics.isEmpty) {
       _pollTimer?.cancel();
       _pollTimer = null;
       return;
@@ -673,6 +821,7 @@ abstract class CommunityHighlightsStoreBase with Store {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    unawaited(_newPins.close());
     for (final events in _topicEvents) {
       unawaited(events.cancel());
     }

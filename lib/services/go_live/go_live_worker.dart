@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show Locale, PlatformDispatcher;
 
 import 'package:dio/dio.dart';
@@ -261,6 +262,108 @@ abstract final class GoLiveNotifications {
         iOS: const DarwinNotificationDetails(threadIdentifier: 'go_live'),
       );
 
+  @visibleForTesting
+  static NotificationDetails detailsForNotice(
+    AppLocalizations l, {
+    Uint8List? avatar,
+    Uint8List? categoryArt,
+  }) {
+    final base = detailsFor(l);
+    final android = base.android!;
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        android.channelId,
+        android.channelName,
+        channelDescription: android.channelDescription,
+        groupKey: android.groupKey,
+        channelAction: android.channelAction,
+        onlyAlertOnce: true,
+        largeIcon: avatar == null ? null : ByteArrayAndroidBitmap(avatar),
+        styleInformation: categoryArt == null
+            ? null
+            : BigPictureStyleInformation(
+                ByteArrayAndroidBitmap(categoryArt),
+                largeIcon: avatar == null
+                    ? null
+                    : ByteArrayAndroidBitmap(avatar),
+              ),
+      ),
+      iOS: base.iOS,
+    );
+  }
+
+  @visibleForTesting
+  static NotificationDetails summaryDetails(AppLocalizations l) {
+    final android = detailsFor(l).android!;
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        android.channelId,
+        android.channelName,
+        channelDescription: android.channelDescription,
+        groupKey: android.groupKey,
+        channelAction: android.channelAction,
+        onlyAlertOnce: true,
+        setAsGroupSummary: true,
+      ),
+    );
+  }
+
+  static const maxImageBytes = 2 * 1024 * 1024;
+  static const imageTimeout = Duration(seconds: 8);
+
+  @visibleForTesting
+  static Future<Uint8List?> downloadImage(String? url, {Dio? dio}) async {
+    if (url == null || !isTwitchImageUrl(url)) return null;
+    final cancel = CancelToken();
+    try {
+      final client =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 5),
+              receiveTimeout: const Duration(seconds: 5),
+            ),
+          );
+      return await _read(client, url, cancel).timeout(
+        imageTimeout,
+        onTimeout: () {
+          cancel.cancel('Go-live image too slow');
+          return null;
+        },
+      );
+    } catch (e) {
+      debugPrint('Go-live image unavailable: ${e.runtimeType}');
+      return null;
+    }
+  }
+
+  static Future<Uint8List?> _read(
+    Dio client,
+    String url,
+    CancelToken cancel,
+  ) async {
+    final response = await client.get<ResponseBody>(
+      url,
+      cancelToken: cancel,
+      options: Options(
+        responseType: ResponseType.stream,
+        followRedirects: false,
+        validateStatus: (status) => status == 200,
+      ),
+    );
+    final body = response.data;
+    if (body == null) return null;
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in body.stream) {
+      bytes.add(chunk);
+      if (bytes.length > maxImageBytes) {
+        cancel.cancel('Go-live image too large');
+        return null;
+      }
+    }
+    return bytes.isEmpty ? null : bytes.takeBytes();
+  }
+
   static final _ready = Completer<void>();
 
   /// Done once [init] has set the plugin up: nothing shows before.
@@ -350,7 +453,7 @@ abstract final class GoLiveNotifications {
   /// Says once, in [l]'s language, that the notices are paused because
   /// Twitch refused the login ([kGoLiveLoggedOut], the only problem kept).
   static Future<void> showProblem(AppLocalizations l) => _plugin.show(
-    id: 1,
+    id: kGoLiveProblemId,
     title: l.notifGoLivePaused,
     body: l.goLiveLogInAgain,
     notificationDetails: detailsFor(l),
@@ -363,20 +466,34 @@ abstract final class GoLiveNotifications {
     int more,
     AppLocalizations l,
   ) async {
-    final details = detailsFor(l);
     for (final notice in notices) {
+      final (avatar, art) = await (
+        downloadImage(notice.avatarUrl),
+        downloadImage(goLiveCategoryArtUrl(notice)),
+      ).wait;
       await _plugin.show(
-        // One per channel: a new go-live replaces the last one.
-        id: int.parse(notice.userId) % 0x7fffffff,
+        id: goLiveNoticeId(notice),
         title: notice.title,
         body: notice.body.isEmpty ? null : notice.body,
-        notificationDetails: details,
+        notificationDetails: detailsForNotice(
+          l,
+          avatar: avatar,
+          categoryArt: art,
+        ),
         payload: notice.login,
       );
     }
+    if (notices.length + (more > 0 ? 1 : 0) > 1) {
+      await _plugin.show(
+        id: kGoLiveSummaryId,
+        title: l.notifChannelGoLive,
+        notificationDetails: summaryDetails(l),
+      );
+    }
+    final details = detailsFor(l);
     if (more > 0) {
       await _plugin.show(
-        id: 0,
+        id: kGoLiveMoreId,
         title: l.notifGoLiveMore(count: more),
         notificationDetails: details,
       );

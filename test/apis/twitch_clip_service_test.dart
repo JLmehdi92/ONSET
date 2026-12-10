@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http_mock_adapter/http_mock_adapter.dart';
@@ -313,6 +315,149 @@ void main() {
         service.getClipPlayback(slug),
         throwsA(isA<ApiException>()),
       );
+    });
+  });
+
+  group('getCuratedClips', () {
+    test('asks for the clips the user made and reads them', () async {
+      reply({
+        'data': {
+          'user': {
+            'id': '7',
+            'clips': {
+              'edges': [
+                {'node': clipNode},
+                {
+                  'node': {'id': 'x'},
+                },
+              ],
+              'pageInfo': {'hasNextPage': false},
+            },
+          },
+        },
+      });
+
+      final page = await service.getCuratedClips(
+        curatorId: '7',
+        period: ClipPeriod.allTime,
+        sort: ClipSort.top,
+      );
+
+      expect(page.items.map((c) => c.slug), [clipNode['slug']]);
+      expect(lastBody()['operationName'], 'CuratedClips');
+      expect(lastBody()['query'], contains('role: CURATOR'));
+      expect(lastBody()['variables'], {
+        'id': '7',
+        'first': 100,
+        'period': 'ALL_TIME',
+        'sort': 'VIEWS_DESC',
+      });
+    });
+
+    test('refuses a bad id without asking, and a missing user', () async {
+      await expectLater(
+        service.getCuratedClips(
+          curatorId: '7/x',
+          period: ClipPeriod.allTime,
+          sort: ClipSort.top,
+        ),
+        throwsA(isA<NotFoundException>()),
+      );
+      expect(requests, isEmpty);
+      reply({
+        'data': {'user': null},
+      });
+      await expectLater(
+        service.getCuratedClips(
+          curatorId: '7',
+          period: ClipPeriod.allTime,
+          sort: ClipSort.top,
+        ),
+        throwsA(isA<NotFoundException>()),
+      );
+    });
+  });
+
+  group('downloadClip', () {
+    const slug = 'InexpensiveHotGrouseNerfBlueBlaster--wdg-mRtFp79lgSC';
+
+    void serve(
+      String url,
+      List<int> bytes, {
+      String type = 'video/mp4',
+      int? length,
+    }) => dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options, handler) => options.uri.toString() == url
+            ? handler.resolve(
+                Response<ResponseBody>(
+                  requestOptions: options,
+                  statusCode: 200,
+                  headers: Headers.fromMap({
+                    Headers.contentTypeHeader: [type],
+                    if (length != null)
+                      Headers.contentLengthHeader: ['$length'],
+                  }),
+                  data: ResponseBody.fromBytes(bytes, 200),
+                ),
+              )
+            : handler.next(options),
+      ),
+    );
+
+    Future<(String, Directory)> prepare() async {
+      reply(clipPlaybackResponse());
+      final playback = await service.getClipPlayback(slug);
+      final url = playback.signedUrl(
+        playback.renditions.firstWhere((r) => r.label == '720p60'),
+      );
+      final folder = Directory.systemTemp.createTempSync('onset_clip');
+      addTearDown(() => folder.deleteSync(recursive: true));
+      return (url, folder);
+    }
+
+    test('streams the 720p rendition, signed, into an mp4', () async {
+      final (url, folder) = await prepare();
+      File('${folder.path}/onset-clip-Old.mp4').writeAsStringSync('old');
+      File('${folder.path}/other.mp4').writeAsStringSync('keep');
+      serve(url, [1, 2, 3]);
+
+      final file = await service.downloadClip(slug, folder);
+
+      expect(file.path, endsWith('onset-clip-$slug.mp4'));
+      expect(file.readAsBytesSync(), [1, 2, 3]);
+      expect(File('${folder.path}/onset-clip-Old.mp4').existsSync(), isFalse);
+      expect(File('${folder.path}/other.mp4').existsSync(), isTrue);
+    });
+
+    test('an empty answer is an error, never an empty file', () async {
+      final (url, folder) = await prepare();
+      serve(url, []);
+      await expectLater(
+        service.downloadClip(slug, folder),
+        throwsA(isA<ApiException>()),
+      );
+      expect(folder.listSync(), isEmpty);
+    });
+
+    test('anything but a video is refused', () async {
+      final (url, folder) = await prepare();
+      serve(url, [1], type: 'text/html');
+      await expectLater(
+        service.downloadClip(slug, folder),
+        throwsA(isA<ApiException>()),
+      );
+      expect(folder.listSync(), isEmpty);
+    });
+
+    test('a clip declared too large is refused before writing', () async {
+      final (url, folder) = await prepare();
+      serve(url, [1], length: TwitchClipService.maxClipDownloadBytes + 1);
+      await expectLater(
+        service.downloadClip(slug, folder),
+        throwsA(isA<ApiException>()),
+      );
+      expect(folder.listSync(), isEmpty);
     });
   });
 

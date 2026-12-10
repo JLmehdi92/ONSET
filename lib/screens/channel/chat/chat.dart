@@ -1,20 +1,106 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
+import 'package:mobx/mobx.dart';
+import 'package:onset/apis/twitch_community_service.dart';
 import 'package:onset/l10n/l10n.dart';
+import 'package:onset/models/irc.dart';
+import 'package:onset/models/user.dart';
 import 'package:onset/screens/channel/chat/emote_menu/emote_menu.dart';
+import 'package:onset/screens/channel/chat/mod_tools/mod_events.dart';
+import 'package:onset/screens/channel/chat/mod_tools/stores/mod_tools_store.dart';
+import 'package:onset/screens/channel/chat/mod_tools/widgets/mod_tools_sheet.dart';
+import 'package:onset/screens/channel/chat/mod_tools/widgets/shield_mode_indicator.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/screens/channel/chat/stores/chat_tabs_store.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_bottom_bar.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_message.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_rules_sheet.dart';
+import 'package:onset/screens/channel/chat/widgets/chat_user_modal.dart';
+import 'package:onset/screens/channel/chat/widgets/lead_mod_confirm.dart';
+import 'package:onset/screens/channel/chat/widgets/overlay_chat_scope.dart';
+import 'package:onset/screens/channel/chat/widgets/shared_chat_banner.dart';
+import 'package:onset/screens/channel/chat/widgets/shoutout_card.dart';
+import 'package:onset/screens/settings/chat_settings.dart';
+import 'package:onset/screens/settings/stores/settings_store.dart';
+import 'package:onset/screens/settings/widgets/settings_page.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/common_utils.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/widgets/announce.dart';
 import 'package:onset/widgets/motion/motion.dart';
 import 'package:onset/widgets/motion/reduce_motion.dart';
 import 'package:onset/widgets/onset_scrollbar.dart';
 import 'package:onset/widgets/sheet/onset_panel.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
+import 'package:provider/provider.dart';
+
+typedef ChatSettingsOpener =
+    void Function(BuildContext context, SettingsStore settings);
+
+void openChatSettings(BuildContext context, SettingsStore settings) =>
+    unawaited(
+      openSettingsPage(
+        context,
+        id: SettingsPageId.chat,
+        builder: (_) => ChatSettings(settingsStore: settings),
+      ),
+    );
+
+typedef ChatUserCardOpener =
+    void Function(
+      BuildContext context, {
+      required ChatStore chatStore,
+      required ChatUserCardRequest user,
+    });
+
+void openChatUserCard(
+  BuildContext context, {
+  required ChatStore chatStore,
+  required ChatUserCardRequest user,
+}) => showChatUserCard(
+  context,
+  chatStore: chatStore,
+  username: user.login,
+  userId: user.id,
+  displayName: user.displayName,
+);
+
+class _SharedChatBannerSlot extends StatelessWidget {
+  const _SharedChatBannerSlot({required this.chatStore});
+
+  final ChatStore chatStore;
+
+  @override
+  Widget build(BuildContext context) => Observer(
+    builder: (context) {
+      final show = chatStore.showSharedChatBanner;
+      return AnimatedSwitcher(
+        duration: motionDuration(context, const Duration(milliseconds: 240)),
+        switchInCurve: OnsetMotion.emphasizedDecelerate,
+        switchOutCurve: OnsetMotion.emphasizedAccelerate,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: SizeTransition(
+            sizeFactor: animation,
+            axisAlignment: -1,
+            child: child,
+          ),
+        ),
+        child: show
+            ? SharedChatBanner(
+                key: const ValueKey('shared-chat-banner'),
+                partners: chatStore.sharedChatPartners,
+                startedNow: chatStore.sharedChatStartedNow,
+                onDismiss: chatStore.dismissSharedChatBanner,
+              )
+            : const SizedBox(width: double.infinity),
+      );
+    },
+  );
+}
 
 class Chat extends StatefulWidget {
   final ChatStore chatStore;
@@ -28,12 +114,18 @@ class Chat extends StatefulWidget {
   /// and the active tab determines the send target.
   final ChatTabsStore? chatTabsStore;
 
+  final ChatUserCardOpener openUserCard;
+
+  final ChatSettingsOpener openSettings;
+
   const Chat({
     super.key,
     required this.chatStore,
     this.listPadding,
     required this.onAddChat,
     this.chatTabsStore,
+    this.openUserCard = openChatUserCard,
+    this.openSettings = openChatSettings,
   });
 
   @override
@@ -47,6 +139,113 @@ class _ChatState extends State<Chat> {
   ChatTabsStore? get chatTabsStore => widget.chatTabsStore;
 
   bool get _isMerged => chatTabsStore != null;
+
+  final _rows = Expando<(Object, ChatMessage)>();
+  Map<String, UserTwitch>? _mergedProfiles;
+  Widget? _shownList;
+
+  StreamSubscription<ChatUserCardRequest>? _userCards;
+  StreamSubscription<ShoutoutNotice>? _shoutoutCards;
+
+  Future<void> _openShoutout(ShoutoutNotice notice) async {
+    final store = chatStore;
+    void openProfile() => widget.openUserCard(
+      context,
+      chatStore: store,
+      user: (
+        login: notice.targetLogin,
+        id: notice.targetId,
+        displayName: notice.targetName,
+      ),
+    );
+    final service = context.read<TwitchCommunityService?>();
+    if (service == null) {
+      openProfile();
+      return;
+    }
+    final profileWanted = await showOnsetSheet<bool>(
+      context: context,
+      panel: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (sheetContext) => ShoutoutCard(
+        notice: notice,
+        load: () => service.getShoutoutProfile(
+          channelLogin: store.channelName,
+          targetLogin: notice.targetLogin,
+          authToken: store.auth.twitchWebToken,
+        ),
+        onViewProfile: () => Navigator.pop(sheetContext, true),
+      ),
+    );
+    if (profileWanted == true && mounted) openProfile();
+  }
+
+  StreamSubscription<void>? _settingsRequests;
+  StreamSubscription<ModToolsView>? _modToolsRequests;
+  ReactionDisposer? _expandAnnouncer;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenUserCards();
+    _announceExpansion();
+  }
+
+  @override
+  void didUpdateWidget(Chat oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chatStore != widget.chatStore) {
+      _listenUserCards();
+      _announceExpansion();
+    }
+  }
+
+  void _announceExpansion() {
+    _expandAnnouncer?.call();
+    _expandAnnouncer = reaction((_) => chatStore.expandChat, (bool expanded) {
+      if (!mounted) return;
+      final l = context.l10n;
+      announce(
+        context,
+        expanded ? l.chatExpandedAnnouncement : l.chatCollapsedAnnouncement,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _userCards?.cancel();
+    _shoutoutCards?.cancel();
+    _settingsRequests?.cancel();
+    _modToolsRequests?.cancel();
+    _expandAnnouncer?.call();
+    super.dispose();
+  }
+
+  void _listenUserCards() {
+    chatStore.confirmLeadModerator = (command) =>
+        mounted ? confirmLeadModerator(context, command) : Future.value(false);
+    _userCards?.cancel();
+    _userCards = chatStore.userCardRequests.listen((user) {
+      if (!mounted) return;
+      widget.openUserCard(context, chatStore: chatStore, user: user);
+    });
+    _shoutoutCards?.cancel();
+    _shoutoutCards = chatStore.shoutoutRequests.listen((notice) {
+      if (!mounted) return;
+      unawaited(_openShoutout(notice));
+    });
+    _settingsRequests?.cancel();
+    _settingsRequests = chatStore.chatSettingsRequests.listen((_) {
+      if (!mounted) return;
+      widget.openSettings(context, chatStore.settings);
+    });
+    _modToolsRequests?.cancel();
+    _modToolsRequests = chatStore.modToolsRequests.listen((view) {
+      if (!mounted) return;
+      showModTools(context, chatStore, view: view);
+    });
+  }
 
   /// Whether the last build put the emote menu under the input.
   bool _builtInline = false;
@@ -106,6 +305,9 @@ class _ChatState extends State<Chat> {
     return Observer(
       builder: (context) {
         final showEmoteMenu = chatStore.assetsStore.showEmoteMenu;
+        final tapClosesOverlay =
+            chatStore.settings.tapToCloseOverlayChat &&
+            OverlayChatScope.of(context);
         // A tablet's emote menu is a panel over the chat when it fits.
         final tablet = context.isLargeScreen;
         final emoteMenuInline =
@@ -128,6 +330,8 @@ class _ChatState extends State<Chat> {
                           chatStore.assetsStore.showEmoteMenu = false;
                         } else if (chatStore.textFieldFocusNode.hasFocus) {
                           chatStore.unfocusInput();
+                        } else if (tapClosesOverlay) {
+                          chatStore.settings.fullScreenChatOverlay = false;
                         }
                       },
                       child: _MessageTextScale(
@@ -159,8 +363,13 @@ class _ChatState extends State<Chat> {
                                   : chatStore.scrollController;
 
                               final list = Observer(
+                                warnWhenNoObservables: false,
                                 builder: (context) {
-                                  return _isMerged
+                                  if (!TickerMode.of(context) &&
+                                      _shownList != null) {
+                                    return _shownList!;
+                                  }
+                                  return _shownList = _isMerged
                                       ? _buildMergedList(
                                           scrollController,
                                           safeBottom,
@@ -186,6 +395,25 @@ class _ChatState extends State<Chat> {
                             },
                           ),
                         ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _SharedChatBannerSlot(chatStore: chatStore),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: ShieldModeIndicator(chatStore: chatStore),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     Positioned(
@@ -228,8 +456,55 @@ class _ChatState extends State<Chat> {
     );
   }
 
+  Object _rowInputs(ChatStore store) {
+    final settings = store.settings;
+    final assets = store.assetsStore;
+    return (
+      settings.timestampType,
+      settings.emoteScale,
+      settings.badgeScale,
+      settings.animateEmotes,
+      settings.showGifs,
+      settings.animateGifs,
+      settings.nameColorContrast,
+      settings.launchUrlExternal,
+      settings.showDeletedMessages,
+      settings.chatFiltersEnabled,
+      assets.emoteToObject,
+      assets.twitchBadgesToObject,
+      assets.cheermotes,
+    );
+  }
+
+  ChatMessage _cachedRow(
+    IRCMessage message,
+    Object inputs,
+    ChatMessage Function() build,
+  ) {
+    final stale = (
+      inputs,
+      chatStore,
+      message.command,
+      message.tags['ban-duration'],
+    );
+    final cached = _rows[message];
+    if (cached != null && cached.$1 == stale) return cached.$2;
+    final row = build();
+    _rows[message] = (stale, row);
+    return row;
+  }
+
+  int? _indexOfKey(Key key, int length, int Function(IRCMessage) lastIndexOf) {
+    if (key is! ObjectKey) return null;
+    final value = key.value;
+    if (value is! IRCMessage) return null;
+    final index = lastIndexOf(value);
+    return index < 0 ? null : length - 1 - index;
+  }
+
   Widget _buildNormalList(ScrollController scrollController, bool safeBottom) {
     final messages = chatStore.renderMessages;
+    final inputs = _rowInputs(chatStore);
     return _ChatListView(
       controller: scrollController,
       padding: listPadding,
@@ -237,10 +512,20 @@ class _ChatState extends State<Chat> {
       safeBottom: safeBottom,
       count: messages.length,
       delegate: SliverChildBuilderDelegate(
-        (context, index) => ChatMessage(
-          ircMessage: messages[messages.length - 1 - index],
-          chatStore: chatStore,
-        ),
+        (context, index) {
+          final message = messages[messages.length - 1 - index];
+          return _cachedRow(
+            message,
+            inputs,
+            () => ChatMessage(
+              key: ObjectKey(message),
+              ircMessage: message,
+              chatStore: chatStore,
+            ),
+          );
+        },
+        findChildIndexCallback: (key) =>
+            _indexOfKey(key, messages.length, messages.lastIndexOf),
         childCount: messages.length,
         addAutomaticKeepAlives: false,
       ),
@@ -249,8 +534,11 @@ class _ChatState extends State<Chat> {
 
   Widget _buildMergedList(ScrollController scrollController, bool safeBottom) {
     final mergedMessages = chatTabsStore!.mergedMessages;
-    final channelIdToUserTwitch = chatTabsStore!.mergedChannelIdToUserTwitch;
+    final fresh = chatTabsStore!.mergedChannelIdToUserTwitch;
+    final channelIdToUserTwitch = _mergedProfiles =
+        mapEquals(_mergedProfiles, fresh) ? _mergedProfiles! : fresh;
     final currentChannelId = chatTabsStore!.activeTab.channelId;
+    final inputs = <ChatStore, Object>{};
 
     return _ChatListView(
       controller: scrollController,
@@ -261,23 +549,43 @@ class _ChatState extends State<Chat> {
       delegate: SliverChildBuilderDelegate(
         (context, index) {
           final merged = mergedMessages[mergedMessages.length - 1 - index];
-          return ChatMessage(
-            ircMessage: merged.ircMessage,
-            chatStore: merged.chatStore,
-            inputChatStore: chatStore,
-            onActivateSourceTab: () {
-              final tabs = chatTabsStore!.tabs;
-              final idx = tabs.indexWhere(
-                (t) => t.channelId == merged.chatStore.channelId,
-              );
-              if (idx != -1 && idx != chatTabsStore!.activeTabIndex) {
-                chatTabsStore!.setActiveTab(idx, silent: true);
-              }
-            },
-            overrideChannelIdToUserTwitch: channelIdToUserTwitch,
-            overrideCurrentChannelId: currentChannelId,
+          final message = merged.ircMessage;
+          return _cachedRow(
+            message,
+            (
+              inputs.putIfAbsent(
+                merged.chatStore,
+                () => _rowInputs(merged.chatStore),
+              ),
+              merged.chatStore,
+              channelIdToUserTwitch,
+              currentChannelId,
+            ),
+            () => ChatMessage(
+              key: ObjectKey(message),
+              ircMessage: message,
+              chatStore: merged.chatStore,
+              inputChatStore: chatStore,
+              onActivateSourceTab: () {
+                final tabs = chatTabsStore!.tabs;
+                final idx = tabs.indexWhere(
+                  (t) => t.channelId == merged.chatStore.channelId,
+                );
+                if (idx != -1 && idx != chatTabsStore!.activeTabIndex) {
+                  chatTabsStore!.setActiveTab(idx, silent: true);
+                }
+              },
+              overrideChannelIdToUserTwitch: channelIdToUserTwitch,
+              overrideCurrentChannelId: currentChannelId,
+            ),
           );
         },
+        findChildIndexCallback: (key) => _indexOfKey(
+          key,
+          mergedMessages.length,
+          (message) =>
+              mergedMessages.lastIndexWhere((m) => m.ircMessage == message),
+        ),
         childCount: mergedMessages.length,
         addAutomaticKeepAlives: false,
       ),

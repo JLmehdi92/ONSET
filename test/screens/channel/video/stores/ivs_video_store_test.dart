@@ -10,6 +10,7 @@ import 'package:onset/apis/twitch_api.dart';
 import 'package:onset/apis/twitch_stream_service.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/playback_access_token.dart';
+import 'package:onset/models/quality_ladder.dart';
 import 'package:onset/models/stream.dart';
 import 'package:onset/screens/channel/video/buffer_fallback.dart';
 import 'package:onset/screens/channel/video/ivs_player_config.dart';
@@ -84,6 +85,7 @@ void main() {
       now: now,
       bufferFallback: bufferFallback ?? BufferFallback(),
       autoLatencyWatchdog: autoLatencyWatchdog,
+      backgroundPauseDelay: Duration.zero,
     );
     created = s;
     await s.ready;
@@ -115,6 +117,9 @@ void main() {
     ).thenAnswer((_) async => _usherUrl);
     when(() => streamService.refusalFor(any())).thenReturn(null);
     when(() => streamService.usherRefusal(any())).thenAnswer((_) async => null);
+    when(
+      () => streamService.usherRefusalDetails(any()),
+    ).thenAnswer((_) async => null);
     final live = StreamTwitch.fromJson(
       (twitchStreamResponse['data']! as List).first as Map<String, dynamic>,
     );
@@ -335,40 +340,43 @@ void main() {
       expect(store.latencyMs, 1500);
     });
 
-    test('auto-synced chat delay only changes on whole seconds', () async {
-      settingsStore
-        ..autoSyncChatDelay = true
-        ..autoLatency = false;
-      store = await createStore();
-      await native.emit({'type': 'state', 'state': 'PLAYING'});
+    test(
+      'auto-synced chat delay follows latency in tenths of a second',
+      () async {
+        settingsStore
+          ..autoSyncChatDelay = true
+          ..autoLatency = false;
+        store = await createStore();
+        await native.emit({'type': 'state', 'state': 'PLAYING'});
 
-      final synced = <double>[];
-      final dispose = reaction(
-        (_) => settingsStore.syncedChatDelay,
-        synced.add,
-      );
+        final synced = <double>[];
+        final dispose = reaction(
+          (_) => settingsStore.syncedChatDelay,
+          synced.add,
+        );
 
-      for (final ms in [2400, 2600, 2700, 3400, 3600, 70000]) {
-        await native.emit({'type': 'latency', 'ms': ms});
-      }
-      dispose();
+        for (final ms in [300, 330, 2400, 2440, 2600, 2700, 70000]) {
+          await native.emit({'type': 'latency', 'ms': ms});
+        }
+        dispose();
 
-      expect(synced, [2.0, 3.0, 4.0, 60.0]);
-      expect(settingsStore.syncedChatDelay, 60.0);
-    });
+        expect(synced, [0.3, 2.4, 2.7, 60.0]);
+        expect(settingsStore.syncedChatDelay, 60.0);
+      },
+    );
 
     test('the chat delay stays put while the stream is paused', () async {
       settingsStore.autoSyncChatDelay = true;
       store = await createStore();
       await native.emit({'type': 'state', 'state': 'PLAYING'});
       await native.emit({'type': 'latency', 'ms': 2400});
-      expect(settingsStore.syncedChatDelay, 2.0);
+      expect(settingsStore.syncedChatDelay, 2.4);
 
       // Paused, the native latency keeps growing by a second a second.
       await native.emit({'type': 'state', 'state': 'IDLE'});
       await native.emit({'type': 'latency', 'ms': 30000});
 
-      expect(settingsStore.syncedChatDelay, 2.0);
+      expect(settingsStore.syncedChatDelay, 2.4);
       expect(store.latencyMs, 30000, reason: 'still shown on the badge');
     });
 
@@ -377,7 +385,7 @@ void main() {
       store = await createStore();
       await native.emit({'type': 'state', 'state': 'PLAYING'});
       await native.emit({'type': 'latency', 'ms': 3200});
-      expect(settingsStore.syncedChatDelay, 3.0);
+      expect(settingsStore.syncedChatDelay, 3.2);
       when(
         () => twitchApi.getStream(userLogin: any(named: 'userLogin')),
       ).thenThrow(const NotFoundException('offline'));
@@ -478,7 +486,7 @@ void main() {
     test('catches a drifted stream up without reloading it', () async {
       store = await playing();
 
-      await tick(2200, 8);
+      await tick(2000, 8);
       expect(rates(), [LatencyController.catchUpRate]);
       expect(store.autoLatencyStatus?.phase, AutoLatencyPhase.catchingUp);
 
@@ -514,20 +522,39 @@ void main() {
       expect(native.callsNamed('setPlaybackRate'), isEmpty);
     });
 
-    test('a rebuffer drops back to 1.0x at once', () async {
+    test('a rebuffer sends 1.0x once playing resumes', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
+      final before = rates().length;
 
       await native.emit({'type': 'rebuffering'});
+      await native.emit({'type': 'state', 'state': 'BUFFERING'});
       await settle();
 
-      expect(rates().last, 1.0);
+      expect(rates().length, before);
       expect(store.autoLatencyStatus?.phase, AutoLatencyPhase.settling);
+
+      await native.emit({'type': 'state', 'state': 'PLAYING'});
+      await tick(2000, 1);
+
+      expect(rates().sublist(before), [1.0]);
+    });
+
+    test('no rate is sent while buffering', () async {
+      store = await playing();
+      await tick(2000, 8);
+      final before = rates().length;
+
+      await native.emit({'type': 'state', 'state': 'BUFFERING'});
+      await native.emit({'type': 'rebuffering'});
+      await tick(2000, 3);
+
+      expect(rates().length, before);
     });
 
     test('pausing drops back to 1.0x and holds', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
 
       store.handlePausePlay();
       await settle();
@@ -539,14 +566,57 @@ void main() {
       expect(store.autoLatencyStatus?.reason, AutoLatencyReason.paused);
     });
 
+    test('a pause during a stall sends 1.0x once playing again', () async {
+      store = await playing();
+      await tick(2000, 8);
+      final before = rates().length;
+
+      await native.emit({'type': 'state', 'state': 'BUFFERING'});
+      store.handlePausePlay();
+      await native.emit({'type': 'state', 'state': 'IDLE'});
+      await tick(2000, 3);
+      expect(rates().length, before);
+
+      store.handlePausePlay();
+      await native.emit({'type': 'state', 'state': 'PLAYING'});
+      await tick(1250, 1);
+
+      expect(rates().sublist(before), [1.0]);
+    });
+
+    test('a refresh during a stall sends 1.0x once playing again', () async {
+      store = await playing();
+      await tick(2000, 8);
+      final before = rates().length;
+      await native.emit({'type': 'state', 'state': 'BUFFERING'});
+      await native.emit({'type': 'rebuffering'});
+      final url = Completer<String>();
+      when(
+        () => streamService.getUsherUrl(
+          userLogin: any(named: 'userLogin'),
+          forceFreshToken: any(named: 'forceFreshToken'),
+        ),
+      ).thenAnswer((_) => url.future);
+
+      final refresh = store.handleRefresh();
+      await settle();
+      expect(rates().length, before);
+      url.complete(_usherUrl);
+      await refresh;
+      await native.emit({'type': 'state', 'state': 'PLAYING'});
+      await tick(1250, 1);
+
+      expect(rates().sublist(before), [1.0]);
+    });
+
     // A 1.05× rate is invisible and inaudible: picture-in-picture and the
     // mini player keep correcting (the SDK speed-up it replaces did too).
     test('picture-in-picture keeps correcting', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
 
       store.onPipEntered();
-      await tick(2200, 3);
+      await tick(2000, 3);
 
       expect(rates(), [LatencyController.catchUpRate]);
       expect(store.autoLatencyStatus?.phase, AutoLatencyPhase.catchingUp);
@@ -554,10 +624,10 @@ void main() {
 
     test('the mini player keeps correcting', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
 
       store.setMinimized(true);
-      await tick(2200, 3);
+      await tick(2000, 3);
 
       expect(rates(), [LatencyController.catchUpRate]);
       expect(store.autoLatencyStatus?.phase, AutoLatencyPhase.catchingUp);
@@ -578,7 +648,7 @@ void main() {
       native.rateThrows = true;
       store = await playing();
 
-      await tick(2200, 8);
+      await tick(2000, 8);
       expect(rates(), [LatencyController.catchUpRate]);
       expect(store.autoLatencyStatus?.phase, AutoLatencyPhase.stopped);
 
@@ -588,7 +658,7 @@ void main() {
 
     test('a failed return to 1.0x is retried and never latches', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
       expect(rates(), [LatencyController.catchUpRate]);
 
       // 1.05× was accepted; the way back fails (a reload under way...).
@@ -604,27 +674,27 @@ void main() {
 
       // Retried on the next tick while the player still plays fast...
       final before = rates().length;
-      await tick(2200, 1, rate: 1.05);
+      await tick(2000, 1, rate: 1.05);
       expect(rates().length, before + 1);
       expect(rates().last, 1.0);
 
       // ...until it goes through.
       native.rejectRate = null;
-      await tick(2200, 1, rate: 1.05);
+      await tick(2000, 1, rate: 1.05);
       final settled = rates().length;
-      await tick(2200, 5, rate: 1.0);
+      await tick(2000, 5, rate: 1.0);
       expect(rates().length, settled, reason: 'back at 1.0x: nothing more');
 
       // Never latched: a refresh lets it catch up again.
       await store.handleRefresh();
       await native.emit({'type': 'state', 'state': 'PLAYING'});
-      await tick(2200, 8);
+      await tick(2000, 8);
       expect(rates().last, LatencyController.catchUpRate);
     });
 
     test('a player that stays fast is stopped visibly and nudged', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
       await tick(1300, 6);
       expect(rates(), [LatencyController.catchUpRate, 1.0]);
 
@@ -652,7 +722,7 @@ void main() {
 
     test('a refresh drops a catch-up to 1.0x before fetching', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
       final url = Completer<String>();
       when(
         () => streamService.getUsherUrl(
@@ -673,7 +743,7 @@ void main() {
 
     test('a tick without a latency drops back to 1.0x', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
 
       now = now.add(const Duration(seconds: 1));
       await native.emit({'type': 'latency', 'ms': null, 'bufferMs': 1800});
@@ -693,7 +763,7 @@ void main() {
         autoLatencyWatchdog: const Duration(milliseconds: 10),
       );
       await native.emit({'type': 'state', 'state': 'PLAYING'});
-      await tick(2200, 8);
+      await tick(2000, 8);
       expect(rates().last, LatencyController.catchUpRate);
 
       now = now.add(const Duration(seconds: 4));
@@ -701,6 +771,62 @@ void main() {
 
       expect(rates().last, 1.0);
       expect(store.autoLatencyStatus?.reason, AutoLatencyReason.noLatencyTicks);
+    });
+
+    test('a stall then two calm minutes bring the target back', () async {
+      store = await playing();
+      await tick(3000, 8);
+      expect(store.autoLatencyStatus?.phase, AutoLatencyPhase.catchingUp);
+
+      await native.emit({'type': 'rebuffering'});
+      await settle();
+      expect(
+        store.autoLatencyStatus?.targetMs,
+        1300 + LatencyController.strikeBackoffMs,
+      );
+
+      await tick(1800, 120);
+
+      expect(store.autoLatencyStatus?.targetMs, 1300);
+      expect(native.callsNamed('load'), isEmpty, reason: 'never a reload');
+    });
+
+    test('a long stall is caught up at 1.05x, never reloaded', () async {
+      store = await playing();
+      await tick(1300, 20);
+
+      await native.emit({'type': 'rebuffering'});
+      await tick(5800, 40, bufferMs: 4800);
+
+      expect(rates(), contains(LatencyController.catchUpRate));
+      expect(
+        rates(),
+        everyElement(lessThanOrEqualTo(LatencyController.catchUpRate)),
+      );
+      expect(store.liveJumps, 0);
+      expect(native.callsNamed('load'), isEmpty, reason: 'never a reload');
+    });
+
+    test('a long stall without buffer to spend still reloads', () async {
+      store = await playing();
+      await tick(1300, 20);
+
+      await native.emit({'type': 'rebuffering'});
+      await tick(5800, 20, bufferMs: 800);
+
+      expect(rates(), isEmpty);
+      expect(store.liveJumps, 1);
+    });
+
+    test('keeps one catch-up rate when the drift grows', () async {
+      store = await playing();
+      await tick(2000, 8);
+      expect(rates(), [LatencyController.catchUpRate]);
+
+      await tick(2300, 6, rate: LatencyController.catchUpRate);
+      expect(rates(), [LatencyController.catchUpRate]);
+      expect(store.autoLatencyStatus?.phase, AutoLatencyPhase.catchingUp);
+      expect(store.autoLatencyStatus?.rate, LatencyController.catchUpRate);
     });
 
     group('a quality switch', () {
@@ -720,7 +846,7 @@ void main() {
         }
         now = now.add(const Duration(seconds: 10));
         await quality(name);
-        await tick(2200, 8);
+        await tick(2000, 8);
         expect(s.autoLatencyStatus?.phase, AutoLatencyPhase.catchingUp);
         return s;
       }
@@ -828,7 +954,7 @@ void main() {
 
     test('each load starts back at 1.0x', () async {
       store = await playing();
-      await tick(2200, 8);
+      await tick(2000, 8);
 
       await store.handleRefresh();
       await settle();
@@ -876,7 +1002,7 @@ void main() {
       expect(fallback.active, isFalse);
     });
 
-    test('the chat delay does not flap around half a second', () async {
+    test('the chat delay does not flap while the latency wanders', () async {
       settingsStore.autoSyncChatDelay = true;
       store = await playing();
 
@@ -891,8 +1017,7 @@ void main() {
       }
       dispose();
 
-      // 1 s until the latency is clearly nearer 2 s, then 1 s again.
-      expect(synced, [1.0, 2.0, 1.0]);
+      expect(synced, [1.4, 2.2, 1.3]);
     });
   });
 
@@ -1373,6 +1498,121 @@ void main() {
     });
   });
 
+  group('quality details', () {
+    test('loaded once per playlist when the quality list opens', () async {
+      const ladder = QualityLadder(bitrates: {'720p60': 3422999});
+      when(
+        () => streamService.qualityLadder(_usherUrl),
+      ).thenAnswer((_) async => ladder);
+      store = await createStore();
+      expect(store.qualityLadder.bitrates, isEmpty);
+
+      await store.updateStreamQualities();
+      await store.updateStreamQualities();
+      expect(store.qualityLadder.bitrateOf('720p60'), 3422999);
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+    });
+
+    test('a failure leaves the plain names and tries again later', () async {
+      var now = DateTime(2026, 11, 26, 20);
+      when(
+        () => streamService.qualityLadder(any()),
+      ).thenAnswer((_) async => null);
+      store = await createStore(now: () => now);
+      await store.updateStreamQualities();
+      await store.updateStreamQualities();
+      expect(store.qualityLadder.bitrates, isEmpty);
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+
+      now = now.add(const Duration(seconds: 31));
+      await store.updateStreamQualities();
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+    });
+
+    test('fetched as soon as the qualities arrive', () async {
+      const ladder = QualityLadder(bitrates: {'720p60': 3422999});
+      when(
+        () => streamService.qualityLadder(_usherUrl),
+      ).thenAnswer((_) async => ladder);
+      store = await createStore();
+
+      await native.emit({
+        'type': 'qualities',
+        'list': ['720p60'],
+      });
+      await settle();
+
+      expect(store.qualityLadder.bitrateOf('720p60'), 3422999);
+      await store.updateStreamQualities();
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+    });
+
+    test('opening during the fetch does not fetch again', () async {
+      final pending = Completer<QualityLadder?>();
+      when(
+        () => streamService.qualityLadder(_usherUrl),
+      ).thenAnswer((_) => pending.future);
+      store = await createStore();
+      await native.emit({
+        'type': 'qualities',
+        'list': ['720p60'],
+      });
+
+      unawaited(store.updateStreamQualities());
+      pending.complete(const QualityLadder(bitrates: {'720p60': 1}));
+      await settle();
+
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+    });
+
+    test('a failed fetch waits its cooldown, even across reloads', () async {
+      var now = DateTime(2026, 11, 26, 20);
+      when(
+        () => streamService.qualityLadder(any()),
+      ).thenAnswer((_) async => null);
+      store = await createStore(now: () => now);
+      Future<void> qualities() async {
+        await native.emit({
+          'type': 'qualities',
+          'list': ['720p60'],
+        });
+        await settle();
+      }
+
+      await qualities();
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+
+      await qualities();
+      await store.updateStreamQualities();
+      verifyNever(() => streamService.qualityLadder(_usherUrl));
+
+      now = now.add(const Duration(seconds: 31));
+      await qualities();
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+    });
+
+    test('a manual refresh tries a failed fetch again', () async {
+      when(
+        () => streamService.qualityLadder(any()),
+      ).thenAnswer((_) async => null);
+      store = await createStore();
+      await native.emit({
+        'type': 'qualities',
+        'list': ['720p60'],
+      });
+      await settle();
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+
+      await store.handleRefresh();
+      await native.emit({
+        'type': 'qualities',
+        'list': ['720p60'],
+      });
+      await settle();
+      verify(() => streamService.qualityLadder(_usherUrl)).called(1);
+    });
+  });
+
   group('audio focus', () {
     const focusChannel = MethodChannel('onset/audio-focus-ivs-test');
     final messenger =
@@ -1445,6 +1685,108 @@ void main() {
       await settle();
       await change('loss');
       expect(native.callsNamed('pause'), hasLength(2));
+    });
+
+    group('background audio only with headphones', () {
+      var headphones = true;
+
+      setUp(() {
+        headphones = true;
+        messenger.setMockMethodCallHandler(focusChannel, (call) async {
+          focusCalls.add(call.method);
+          return switch (call.method) {
+            'request' => granted,
+            'headphonesConnected' => headphones,
+            _ => null,
+          };
+        });
+        settingsStore
+          ..backgroundAudio = true
+          ..backgroundAudioHeadphonesOnly = true;
+      });
+
+      Future<IvsVideoStore> playing() async {
+        final s = await createStore(audioFocus: focus);
+        await native.emit({'type': 'state', 'state': 'PLAYING'});
+        await settle();
+        return s;
+      }
+
+      test('leaving the app without headphones pauses the stream', () async {
+        headphones = false;
+        store = await playing();
+        await store.handleAppBackground();
+        expect(native.callsNamed('pause'), hasLength(1));
+      });
+
+      test('leaving with headphones keeps it playing', () async {
+        store = await playing();
+        await store.handleAppBackground();
+        expect(native.callsNamed('pause'), isEmpty);
+      });
+
+      test(
+        'the option off, or background audio off, changes nothing',
+        () async {
+          headphones = false;
+          settingsStore.backgroundAudioHeadphonesOnly = false;
+          store = await playing();
+          await store.handleAppBackground();
+          settingsStore
+            ..backgroundAudioHeadphonesOnly = true
+            ..backgroundAudio = false;
+          await store.handleAppBackground();
+          expect(native.callsNamed('pause'), isEmpty);
+          expect(focusCalls, isNot(contains('headphonesConnected')));
+        },
+      );
+
+      test('picture-in-picture keeps it playing', () async {
+        headphones = false;
+        store = await playing();
+        store.onPipEntered();
+        await store.handleAppBackground();
+        expect(native.callsNamed('pause'), isEmpty);
+      });
+
+      test('back in the app during the wait keeps it playing', () async {
+        headphones = false;
+        store = await playing();
+        final leaving = store.handleAppBackground();
+        store.handleAppResume();
+        await leaving;
+        expect(native.callsNamed('pause'), isEmpty);
+      });
+
+      test('a fresh trip to the background still pauses', () async {
+        headphones = false;
+        store = await playing();
+        final first = store.handleAppBackground();
+        store.handleAppResume();
+        await first;
+        await store.handleAppBackground();
+        expect(native.callsNamed('pause'), hasLength(1));
+      });
+
+      test('auto picture-in-picture set up keeps it playing', () async {
+        headphones = false;
+        store = await playing();
+        store.debugMarkAutoPipArmed();
+        await store.handleAppBackground();
+        expect(native.callsNamed('pause'), isEmpty);
+      });
+
+      test('an unknown answer keeps it playing', () async {
+        messenger.setMockMethodCallHandler(focusChannel, (call) async {
+          if (call.method == 'headphonesConnected') {
+            throw PlatformException(code: 'x');
+          }
+          return call.method == 'request' ? granted : null;
+        });
+        store = await playing();
+        await store.handleAppBackground();
+        expect(native.callsNamed('pause'), isEmpty);
+      });
     });
 
     test('a lasting loss during a call lets the focus go', () async {
@@ -1673,9 +2015,9 @@ void main() {
     });
 
     test('rejected tokens end with the reason usher gives', () async {
-      when(
-        () => streamService.usherRefusal(_usherUrl),
-      ).thenAnswer((_) async => 'Content Restricted In Region');
+      when(() => streamService.usherRefusalDetails(_usherUrl)).thenAnswer(
+        (_) async => (refusal: null, reason: 'Content Restricted In Region'),
+      );
       var fatal = 0;
       final logged = <String>[];
       final print = debugPrint;
@@ -1709,9 +2051,34 @@ void main() {
       );
     });
 
+    test('a VPN, Wi-Fi or device refusal from usher is named', () async {
+      when(() => streamService.usherRefusalDetails(_usherUrl)).thenAnswer(
+        (_) async => (refusal: PlaybackRefusal.proxyDetected, reason: 'x'),
+      );
+      store = await createStore();
+
+      for (var i = 0; i < 4; i++) {
+        await native.emit({'type': 'error', 'code': 403});
+        await settle();
+        await settle();
+      }
+      for (var i = 0; i < 4; i++) {
+        await settle();
+      }
+
+      expect(
+        store.refusalNotice?.text(L10n.english),
+        'Twitch blocks this stream while a VPN or proxy is in use.',
+      );
+      expect(
+        store.refusalNotice?.text(lookupAppLocalizations(const Locale('fr'))),
+        'Twitch bloque ce live tant qu’un VPN ou un proxy est utilisé.',
+      );
+    });
+
     test('the player still gives up when usher cannot be asked', () async {
       when(
-        () => streamService.usherRefusal(any()),
+        () => streamService.usherRefusalDetails(any()),
       ).thenAnswer((_) async => throw Exception('network down'));
       var fatal = 0;
       store = await createStore();
@@ -1748,7 +2115,7 @@ void main() {
 
       expect(fatal, 1);
       expect(store.refusalNotice, isNull);
-      verifyNever(() => streamService.usherRefusal(any()));
+      verifyNever(() => streamService.usherRefusalDetails(any()));
     });
 
     test('other failures fall back without asking usher', () async {
@@ -1761,7 +2128,7 @@ void main() {
 
       expect(fatal, 1);
       expect(store.refusalNotice, isNull);
-      verifyNever(() => streamService.usherRefusal(any()));
+      verifyNever(() => streamService.usherRefusalDetails(any()));
     });
 
     test('a refusal message names each reason', () {
@@ -2827,5 +3194,115 @@ void main() {
     ).thenAnswer((_) async => live);
     await Future<void>.delayed(const Duration(milliseconds: 60));
     expect(native.callsNamed('load'), hasLength(1));
+  });
+
+  group('overlay tap refresh', () {
+    late DateTime now;
+
+    Future<IvsVideoStore> playingStore() async {
+      now = DateTime(2026, 11, 12, 20);
+      final s = await createStore(now: () => now);
+      await native.emit({'type': 'state', 'state': 'PLAYING'});
+      await settle();
+      clearInteractions(twitchApi);
+      native.playerCalls.clear();
+      return s;
+    }
+
+    Future<void> tap(IvsVideoStore s) async {
+      if (s.overlayVisible) s.handleVideoTap();
+      s.handleVideoTap();
+      for (var i = 0; i < 5; i++) {
+        await settle();
+      }
+    }
+
+    test('the overlay hides only once the hold ends', () async {
+      store = await playingStore();
+      final sheet = Completer<void>();
+      store.holdOverlayUntil(sheet.future);
+
+      await Future<void>.delayed(const Duration(milliseconds: 5200));
+      expect(store.overlayVisible, isTrue);
+
+      sheet.complete();
+      await settle();
+      expect(store.overlayVisible, isTrue);
+
+      await Future<void>.delayed(const Duration(milliseconds: 5200));
+      expect(store.overlayVisible, isFalse);
+    });
+
+    test('a failed request keeps a playing stream playing', () async {
+      store = await playingStore();
+      final info = store.streamInfo;
+      when(
+        () => twitchApi.getStream(userLogin: any(named: 'userLogin')),
+      ).thenThrow(const NetworkException('timeout'));
+
+      await tap(store);
+
+      expect(store.paused, isFalse);
+      expect(store.streamInfo, same(info));
+      store.handlePausePlay();
+      expect(native.callsNamed('pause'), hasLength(1));
+      expect(native.callsNamed('play'), isEmpty);
+    });
+
+    test('an offline answer while playing does not pause it', () async {
+      store = await playingStore();
+      when(
+        () => twitchApi.getStream(userLogin: any(named: 'userLogin')),
+      ).thenThrow(const ApiException('streamer is offline', 404));
+
+      await tap(store);
+
+      expect(store.paused, isFalse);
+      expect(store.streamInfo, isNull);
+    });
+
+    test('a forced refresh during a pending one fetches again', () async {
+      store = await playingStore();
+      final first = Completer<StreamTwitch>();
+      final live = store.streamInfo!;
+      when(
+        () => twitchApi.getStream(userLogin: any(named: 'userLogin')),
+      ).thenAnswer((_) => first.future);
+
+      await tap(store);
+      when(
+        () => twitchApi.getStream(userLogin: any(named: 'userLogin')),
+      ).thenThrow(const ApiException('streamer is offline', 404));
+      final forced = store.updateStreamInfo(forceUpdate: true);
+      first.complete(live);
+      await forced;
+
+      expect(store.streamInfo, isNull);
+    });
+
+    test('a failed first load offers a retry', () async {
+      when(
+        () => twitchApi.getStream(userLogin: any(named: 'userLogin')),
+      ).thenThrow(const NetworkException('timeout'));
+      now = DateTime(2026, 11, 12, 20);
+      store = await createStore(now: () => now);
+      await settle();
+
+      expect(store.streamInfo, isNull);
+      expect(store.infoUnavailable, isTrue);
+    });
+
+    test('quick taps make one request', () async {
+      store = await playingStore();
+
+      await tap(store);
+      await tap(store);
+      now = now.add(const Duration(seconds: 6));
+      await tap(store);
+
+      verify(
+        () => twitchApi.getStream(userLogin: any(named: 'userLogin')),
+      ).called(2);
+    });
   });
 }

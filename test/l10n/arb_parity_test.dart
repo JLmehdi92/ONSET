@@ -11,6 +11,24 @@ import 'arb.dart';
 /// Values that are the same in English and in French on purpose, by key.
 /// An entry whose values differ is stale and fails.
 const _sameInBothLanguages = {
+  'gifPoweredBy': 'GIPHY asks for its own “Powered by GIPHY” attribution mark.',
+  'communityGoalMax': '"Max" is the usual short form in French too.',
+  'settingsTwitchTurbo': 'A Twitch brand name.',
+  'settingsTwitchPrime': 'An Amazon brand name.',
+  'searchSuggestions': '"Suggestions" is the French word too.',
+  'blockReasonSpam': '"Spam" is the French word too.',
+  'vodSeekValueChapter': 'Two placeholders joined by a comma.',
+  'goalOrdinal': 'Two numbers joined by a slash.',
+  'profileTabCollections': '"Collections" is the French word too.',
+  'chatBubblesRaids': '"Raids" is the French word too.',
+  'channelPrefsNotifications': '"Notifications" is the French word too.',
+  'channelPrefsChat': '"Chat" is the French word too.',
+  'modToolsPredictionPoints':
+      '"point(s)" is the French word too; a number leads.',
+  'modToolsRedemptionReward':
+      'The reward\'s title and "point(s)", the French word too.',
+  'modToolsTags': '"Tags" is Twitch\'s French word too.',
+  'modToolsVotes': '"vote(s)" is the French word too; a number leads.',
   'languageNameEnglish': 'An endonym: English is always written "English".',
   'languageNameFrench': 'An endonym: French is always written "Français".',
   'languageChoiceSemantics': 'Bilingual on purpose, whatever is on screen.',
@@ -34,6 +52,7 @@ const _sameInBothLanguages = {
   'streamTagSemantics': '"Tag" is Twitch\'s French word too; the tag follows.',
   'categorySectionClips': 'Twitch calls them "clips" in French.',
   'profileTabClips': 'Twitch calls them "clips" in French.',
+  'notificationCategoryClips': 'Twitch calls them "clips" in French.',
   'profileFollowers': '"followers" is Twitch\'s French word for them.',
   'profileFollowersShort': '"followers" is Twitch\'s French word for them.',
   'profileChat': '"Chat" is also the French word for it.',
@@ -59,6 +78,8 @@ const _sameInBothLanguages = {
   'chatLinkClip': 'Twitch calls it a "clip" in French.',
   'pointsMax': '"Max" is the French short form too (bet everything).',
   'pointsField': '"Points" is spelled the same.',
+  'recapClipCount': '"clip" and "clips" are the French words too.',
+  'editProfileBio': '"Bio" is the French word too.',
 };
 
 void main() {

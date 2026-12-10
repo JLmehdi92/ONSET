@@ -14,6 +14,7 @@ import 'package:onset/screens/activity/stores/activity_store.dart';
 import 'package:onset/screens/channel/channel.dart';
 import 'package:onset/screens/clips/clips_feed_screen.dart';
 import 'package:onset/screens/clips/stores/clips_feed_store.dart';
+import 'package:onset/screens/home/feedback_prompt.dart';
 import 'package:onset/screens/home/language_prompt.dart';
 import 'package:onset/screens/home/live_feed/live_feed.dart';
 import 'package:onset/screens/home/live_feed/stores/live_feed_store.dart';
@@ -29,6 +30,7 @@ import 'package:onset/screens/settings/settings.dart';
 import 'package:onset/screens/settings/stores/auth_store.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/screens/settings/widgets/release_notes.dart';
+import 'package:onset/screens/settings/widgets/settings_page.dart';
 import 'package:onset/screens/whispers/whisper_conversation.dart';
 import 'package:onset/screens/whispers/whisper_notice.dart';
 import 'package:onset/screens/whispers/whispers_screen.dart';
@@ -48,6 +50,23 @@ import 'package:simple_pip_mode/simple_pip.dart';
 /// around Home (Following, Live, Clips), Browse
 /// (categories and search), Activity and Profile (account and settings).
 class Home extends StatefulWidget {
+  static void Function(ShellPlace place)? _placeOpener;
+  static void Function(String term)? _searchOpener;
+
+  static bool openPlace(ShellPlace place) {
+    final open = _placeOpener;
+    if (open == null) return false;
+    open(place);
+    return true;
+  }
+
+  static bool openSearch(String term) {
+    final open = _searchOpener;
+    if (open == null) return false;
+    open(term);
+    return true;
+  }
+
   const Home({super.key});
 
   @override
@@ -75,13 +94,19 @@ class _HomeState extends State<Home> with OnsetUpdateChecks {
   /// Search, kept between its opens (it was a tab before the shell).
   SearchSession? _search;
 
-  void _openSearch() => SearchScreen.open(
-    context,
-    session: _search ??= SearchSession(
-      authStore: _authStore,
-      twitchApi: context.read<TwitchApi>(),
-    ),
+  void _openSearch() => SearchScreen.open(context, session: _searchSession);
+
+  SearchSession get _searchSession => _search ??= SearchSession(
+    authStore: _authStore,
+    twitchApi: context.read<TwitchApi>(),
+    directoryService: context.read<TwitchDirectoryService?>(),
   );
+
+  void _openSearchFor(String term) {
+    final session = _searchSession;
+    if (term.isNotEmpty) session.store.searchFor(term);
+    unawaited(SearchScreen.open(context, session: session));
+  }
 
   /// A page covers the shell: the mini player is not bound by its chrome.
   var _covered = false;
@@ -204,6 +229,8 @@ class _HomeState extends State<Home> with OnsetUpdateChecks {
   @override
   void initState() {
     super.initState();
+    Home._placeOpener = _homeStore.openPlace;
+    Home._searchOpener = _openSearchFor;
     // Answered before: the update offer has nothing to wait for.
     if (context.read<SettingsStore>().languagePromptVersion >=
         kLanguagePromptVersion) {
@@ -272,13 +299,16 @@ class _HomeState extends State<Home> with OnsetUpdateChecks {
   var _orientationPending = true;
   var _languagePending = true;
   var _notesPending = true;
+  var _feedbackPending = true;
 
   void _inFront() {
     if (_orientationPending) {
       _orientationPending = false;
       SystemChrome.setPreferredOrientations([]);
     }
-    if (_languagePending || _notesPending) unawaited(_greet());
+    if (_languagePending || _notesPending || _feedbackPending) {
+      unawaited(_greet());
+    }
   }
 
   /// The language question, then the release notes; one run at a time
@@ -293,6 +323,17 @@ class _HomeState extends State<Home> with OnsetUpdateChecks {
       if (_notesPending && mounted) {
         _notesPending = false;
         await checkAndShowReleaseNotes();
+      }
+      if (_feedbackPending && mounted && !_covered) {
+        _feedbackPending = false;
+        final settings = context.read<SettingsStore>();
+        FeedbackPrompt.countOpen(settings);
+        await askForFeedbackIfDue(
+          context,
+          settings,
+          openUrl: (url) =>
+              launchSettingsLink(url, external: settings.launchUrlExternal),
+        );
       }
     } finally {
       _greeting = false;
@@ -702,11 +743,7 @@ class _HomeState extends State<Home> with OnsetUpdateChecks {
   /// opaque in the theme's colours).
   SystemUiOverlayStyle _systemBars(BuildContext context, ShellHeader header) {
     final theme = Theme.of(context);
-    final themed =
-        theme.appBarTheme.systemOverlayStyle ??
-        (theme.brightness == Brightness.dark
-            ? SystemUiOverlayStyle.light
-            : SystemUiOverlayStyle.dark);
+    final themed = theme.systemOverlayStyle;
     if (!header.overVideo || _clipsInPip) return themed;
     final overClip = themed.copyWith(
       systemNavigationBarColor: OnsetTokens.backgroundDark,
@@ -721,6 +758,8 @@ class _HomeState extends State<Home> with OnsetUpdateChecks {
 
   @override
   void dispose() {
+    if (Home._placeOpener == _homeStore.openPlace) Home._placeOpener = null;
+    if (Home._searchOpener == _openSearchFor) Home._searchOpener = null;
     OnsetShell.routeObserver.removeListener(_onRoutes);
     LaunchIntro.running.removeListener(_onIntro);
     _disposeTokenNotice();

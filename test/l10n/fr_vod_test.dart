@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobx/mobx.dart' show ObservableList;
 import 'package:mocktail/mocktail.dart';
+import 'package:onset/apis/twitch_vod_service.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/cheermote.dart';
 import 'package:onset/models/irc.dart';
@@ -15,9 +16,11 @@ import 'package:onset/screens/vod/stores/up_next_store.dart';
 import 'package:onset/screens/vod/stores/vod_chat_replay_store.dart';
 import 'package:onset/screens/vod/vod_comment_to_irc.dart';
 import 'package:onset/screens/vod/vod_overlay.dart';
+import 'package:onset/screens/vod/widgets/go_to_time_dialog.dart';
 import 'package:onset/screens/vod/widgets/up_next_overlay.dart';
 import 'package:onset/screens/vod/widgets/vod_chat_replay.dart';
 import 'package:onset/screens/vod/widgets/vod_details_panel.dart';
+import 'package:onset/screens/vod/widgets/vod_error_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_vod_controller.dart';
@@ -128,6 +131,83 @@ void main() {
         await tester.pumpAndSettle();
         await expectFrenchThroughout(tester, 'VOD settings, $at');
         expect(find.text(french.vodCopyLinkAtTime), findsOneWidget);
+      });
+
+      testWidgets('the screen lock, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) => VodOverlay(
+                controller: FakeVodController(),
+                media: PlayerMedia.vod(vod, context.l10n),
+                settings: SettingsStore.fromJson({}),
+                isLandscape: size.width > size.height,
+                lockable: true,
+              ),
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.pump();
+        await tester.tap(find.byTooltip(french.vodLockScreen));
+        await tester.pumpAndSettle();
+        await tester.tapAt(tester.getCenter(find.byType(VodOverlay)));
+        await tester.pumpAndSettle();
+        expect(find.byTooltip(french.vodUnlockScreen), findsOneWidget);
+        await expectFrenchThroughout(tester, 'screen lock, $at');
+        await tester.pump(const Duration(seconds: 4));
+      });
+
+      testWidgets('a subscriber-only video, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: VodErrorView(
+              problem: VodPlaybackProblem.subscriberOnly,
+              onRetry: () {},
+              onSubscribe: () {},
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        expect(find.text(french.channelSubscribe), findsOneWidget);
+        await expectFrenchThroughout(tester, 'subscriber only, $at');
+      });
+
+      testWidgets('the go to time dialog, $at', (tester) async {
+        await pumpLocalized(
+          tester,
+          Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: IconButton(
+                  key: const ValueKey('open'),
+                  onPressed: () => showGoToTimeDialog(
+                    context,
+                    position: const Duration(minutes: 3),
+                    length: const Duration(hours: 1),
+                  ),
+                  icon: const Icon(Icons.timer),
+                ),
+              ),
+            ),
+          ),
+          size: size,
+          textScale: scale,
+        );
+        await tester.tap(find.byKey(const ValueKey('open')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '9:99:99');
+        await tester.pump();
+        expect(find.text(french.vodGoToTime), findsOneWidget);
+        expect(
+          find.text(french.vodGoToTimeInvalid(end: '1:00:00')),
+          findsOneWidget,
+        );
+        await expectFrenchThroughout(tester, 'go to time, $at');
       });
 
       testWidgets('a tablet\'s details panel, $at', (tester) async {

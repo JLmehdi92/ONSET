@@ -9,9 +9,12 @@ import 'package:mobx/mobx.dart';
 import 'package:onset/apis/twitch_vod_service.dart';
 import 'package:onset/l10n/l10n.dart';
 import 'package:onset/models/vod.dart';
+import 'package:onset/models/vod_chapter.dart';
 import 'package:onset/screens/channel/chat/stores/chat_assets_store.dart';
+import 'package:onset/screens/channel/video/audience_labels.dart';
 import 'package:onset/screens/channel/video/content_warning_gate.dart';
 import 'package:onset/screens/channel/video/live_progress.dart';
+import 'package:onset/screens/channel/video/overlay_common.dart';
 import 'package:onset/screens/channel/video/player_engine_resolver.dart';
 import 'package:onset/screens/channel/video/web_content_gate.dart';
 import 'package:onset/screens/home/stream_list/stream_card_parts.dart';
@@ -21,6 +24,7 @@ import 'package:onset/screens/vod/stores/ivs_vod_store.dart';
 import 'package:onset/screens/vod/stores/up_next_store.dart';
 import 'package:onset/screens/vod/stores/vod_chat_replay_store.dart';
 import 'package:onset/screens/vod/stores/web_vod_store.dart';
+import 'package:onset/screens/vod/up_next.dart';
 import 'package:onset/screens/vod/vod_overlay.dart';
 import 'package:onset/screens/vod/vod_player_controller.dart';
 import 'package:onset/screens/vod/vod_resume.dart';
@@ -31,6 +35,7 @@ import 'package:onset/screens/vod/widgets/vod_details_panel.dart';
 import 'package:onset/screens/vod/widgets/vod_error_view.dart';
 import 'package:onset/screens/vod/widgets/vod_info_strip.dart';
 import 'package:onset/screens/vod/widgets/vod_video.dart';
+import 'package:onset/services/cast_bridge.dart';
 import 'package:onset/services/network_metering.dart';
 import 'package:onset/services/playback_focus.dart';
 import 'package:onset/stores/mini_player_store.dart';
@@ -84,9 +89,12 @@ class VodScreen extends StatefulWidget {
     required this.vodId,
     this.vod,
     this.startAt,
+    this.collectionId,
     @visibleForTesting this.playerFactory,
     @visibleForTesting this.replayFactory,
   });
+
+  final String? collectionId;
 
   /// Numeric id, with or without the `v` prefix.
   final String vodId;
@@ -105,11 +113,17 @@ class VodScreen extends StatefulWidget {
     required String vodId,
     Vod? vod,
     Duration? startAt,
+    String? collectionId,
   }) => Navigator.push(
     context,
     MaterialPageRoute(
       settings: const RouteSettings(name: routeName),
-      builder: (context) => VodScreen(vodId: vodId, vod: vod, startAt: startAt),
+      builder: (context) => VodScreen(
+        vodId: vodId,
+        vod: vod,
+        startAt: startAt,
+        collectionId: collectionId,
+      ),
     ),
   );
 
@@ -166,6 +180,21 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
   /// starts without it.
   static const _historyTimeout = Duration(seconds: 3);
   var _mutedSegments = const <MutedSegment>[];
+
+  var _chapters = const <VodChapter>[];
+
+  List<String> _audienceLabelIds = const [];
+  var _paidPromotion = false;
+  var _audienceDismissed = false;
+
+  Future<void> _readPaidPromotion(String vodId) async {
+    try {
+      final disclosed = await _service.vodHasPaidPromotion(vodId);
+      if (mounted && disclosed) setState(() => _paidPromotion = true);
+    } catch (e) {
+      debugPrint('VodScreen paid promotion failed: ${e.runtimeType}');
+    }
+  }
 
   /// A tablet's side chat in the dark theme.
   static const _tabletChatColor = Color(0xFF0D0D0D);
@@ -258,6 +287,9 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
       _vod = loaded;
       _replay = _buildReplay(loaded);
       _upNext = loaded.isRecording ? null : _buildUpNext(loaded);
+      if (_settings.warnMatureContent && loaded.ownerId.isNotEmpty) {
+        _audienceLabelIds = AcceptedContentWarnings.labelsOf(loaded.ownerId);
+      }
       if (labels.isEmpty) {
         _player = _buildPlayer(loaded, startAt: startAt);
       } else {
@@ -279,9 +311,15 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
       ),
       fallbackLengthSec: loaded.lengthSeconds,
     )..start();
+    unawaited(_readPaidPromotion(loaded.id));
     unawaited(
       _service.getMutedSegments(loaded.id).then((segments) {
         if (mounted) setState(() => _mutedSegments = segments);
+      }),
+    );
+    unawaited(
+      _service.getChapters(loaded.id).then((chapters) {
+        if (mounted) setState(() => _chapters = chapters);
       }),
     );
   }
@@ -332,8 +370,12 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
     final vod = _vod;
     if (vod == null || _warningLabels == null) return;
     _warningAccepted = true;
-    if (vod.ownerId.isNotEmpty) AcceptedContentWarnings.add(vod.ownerId);
+    final accepted = _warningLabels ?? const <String>[];
+    if (vod.ownerId.isNotEmpty) {
+      AcceptedContentWarnings.add(vod.ownerId, accepted);
+    }
     setState(() {
+      _audienceLabelIds = accepted;
       _warningLabels = null;
       _player = _buildPlayer(vod, startAt: _gatedStart);
     });
@@ -342,9 +384,7 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
 
   UpNextStore _buildUpNext(Vod vod) => UpNextStore(
     current: vod,
-    channelVideos: () async => vod.ownerLogin.isEmpty
-        ? const <Vod>[]
-        : (await _service.getChannelVideos(login: vod.ownerLogin)).items,
+    channelVideos: () => _nextCandidates(vod),
     similarVideos: (gameId) async =>
         (await _service.getCategoryVideos(gameId)).items,
     savedPositions: () =>
@@ -354,6 +394,19 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
     onPlay: _playNext,
     isVisible: _isCurrentRoute,
   );
+
+  Future<List<Vod>> _nextCandidates(Vod vod) async {
+    final collectionId = widget.collectionId;
+    if (collectionId != null) {
+      final queue = collectionQueueAfter(
+        vod.id,
+        await _service.getCollectionVideos(collectionId),
+      );
+      if (queue != null) return queue;
+    }
+    if (vod.ownerLogin.isEmpty) return const <Vod>[];
+    return (await _service.getChannelVideos(login: vod.ownerLogin)).items;
+  }
 
   /// Nothing (a category page, a sheet, a channel) covers this screen.
   bool _isCurrentRoute() =>
@@ -374,6 +427,7 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
         builder: (context) => VodScreen(
           vodId: next.id,
           vod: next,
+          collectionId: widget.collectionId,
           playerFactory: widget.playerFactory,
           replayFactory: widget.replayFactory,
         ),
@@ -416,6 +470,7 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
         startAt: startAt ?? Duration.zero,
         knownLength: Duration(seconds: vod.lengthSeconds),
         acceptContentGate: _webGateConsent(vod),
+        autoPipAllowed: () => _settings.autoPictureInPicture,
       );
     }
     final store = IvsVodStore(
@@ -537,6 +592,18 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
     });
   }
 
+  CastMedia? _castMedia(IvsVodStore player, Vod vod) {
+    final url = player.playlistUrl;
+    if (url == null) return null;
+    return CastMedia(
+      url: url,
+      title: vod.title,
+      subtitle: vod.ownerDisplayName,
+      live: false,
+      start: player.position,
+    );
+  }
+
   /// Double-tap in landscape, like live: overlay → side column → hidden.
   void _cycleLandscapeChatMode() {
     HapticFeedback.lightImpact();
@@ -556,14 +623,7 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _immersive == immersive) return;
       _immersive = immersive;
-      if (immersive) {
-        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      } else {
-        SystemChrome.setEnabledSystemUIMode(
-          SystemUiMode.manual,
-          overlays: SystemUiOverlay.values,
-        );
-      }
+      setImmersiveSystemUi(immersive);
     });
   }
 
@@ -585,6 +645,9 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
 
   /// Black area with a back button, for when there is no player yet.
   Widget _withBackButton(Widget child) => VideoBackButtonLayer(child: child);
+
+  VoidCallback? _subscribeAction(String login) =>
+      subscribeOpener(context, login);
 
   Widget _buildPlayerArea({required bool landscape, required bool hasChat}) {
     final player = _player;
@@ -611,7 +674,11 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
                   ),
                 ),
               )
-            : VodErrorView(problem: problem, onRetry: _retryMetadata),
+            : VodErrorView(
+                problem: problem,
+                onRetry: _retryMetadata,
+                onSubscribe: _subscribeAction(vod?.ownerLogin ?? ''),
+              ),
       );
     }
     return Stack(
@@ -631,6 +698,7 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
                 VodErrorView(
                   problem: problem,
                   onRetry: () => unawaited(_switchPlayer()),
+                  onSubscribe: _subscribeAction(vod.ownerLogin),
                 ),
               );
             }
@@ -639,6 +707,11 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
               media: PlayerMedia.vod(vod, context.l10n),
               settings: _settings,
               mutedSegments: _mutedSegments,
+              chapters: _chapters,
+              lockable: true,
+              castMedia: player is IvsVodStore
+                  ? () => _castMedia(player, vod)
+                  : null,
               fillScreen: player is IvsVodStore ? _fillScreen : null,
               onToggleFillScreen: player is IvsVodStore
                   ? () => setState(() => _fillScreen = !_fillScreen)
@@ -652,6 +725,21 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
             );
           },
         ),
+        if (!_audienceDismissed &&
+            (_audienceLabelIds.isNotEmpty || _paidPromotion))
+          PositionedDirectional(
+            start: 12,
+            end: 12,
+            bottom: 64,
+            child: Align(
+              alignment: AlignmentDirectional.bottomStart,
+              child: AudienceLabels(
+                labelIds: _audienceLabelIds,
+                paidPromotion: _paidPromotion,
+                onDismiss: () => setState(() => _audienceDismissed = true),
+              ),
+            ),
+          ),
         if (_upNext case final upNext?) UpNextOverlay(store: upNext),
       ],
     );
@@ -921,12 +1009,7 @@ class _VodScreenState extends State<VodScreen> with WidgetsBindingObserver {
     // No app bar to set the system bars: the theme's in portrait, light
     // icons over the black of landscape.
     final page = AnnotatedRegion<SystemUiOverlayStyle>(
-      value: landscape
-          ? SystemUiOverlayStyle.light
-          : theme.appBarTheme.systemOverlayStyle ??
-                (theme.brightness == Brightness.dark
-                    ? SystemUiOverlayStyle.light
-                    : SystemUiOverlayStyle.dark),
+      value: landscape ? SystemUiOverlayStyle.light : theme.systemOverlayStyle,
       child: Scaffold(
         backgroundColor: landscape ? Colors.black : null,
         body: landscape ? _buildLandscape() : _buildPortrait(),

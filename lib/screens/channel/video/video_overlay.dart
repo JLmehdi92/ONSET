@@ -5,27 +5,39 @@ import 'package:flutter/material.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:intl/intl.dart';
 import 'package:onset/l10n/l10n.dart';
+import 'package:onset/models/stream.dart';
+import 'package:onset/models/vod.dart';
 import 'package:onset/screens/channel/chat/details/chat_users_list.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/screens/channel/tablet_video_column.dart';
 import 'package:onset/screens/channel/video/caption_menu.dart';
 import 'package:onset/screens/channel/video/create_clip_sheet.dart';
 import 'package:onset/screens/channel/video/latency_pill.dart';
+import 'package:onset/screens/channel/video/latency_stats.dart';
 import 'package:onset/screens/channel/video/overlay_common.dart';
 import 'package:onset/screens/channel/video/player_controller.dart';
 import 'package:onset/screens/channel/video/player_glyph.dart';
+import 'package:onset/screens/channel/video/pop_out.dart';
 import 'package:onset/screens/channel/video/quality_selection.dart';
 import 'package:onset/screens/channel/video/stores/ivs_video_store.dart';
 import 'package:onset/screens/channel_profile/channel_profile_screen.dart';
 import 'package:onset/screens/home/top/categories/category_streams.dart';
 import 'package:onset/screens/settings/stores/settings_store.dart';
 import 'package:onset/screens/vod/channel_videos.dart';
+import 'package:onset/screens/vod/vod_screen.dart';
+import 'package:onset/services/cast_bridge.dart';
 import 'package:onset/theme.dart';
 import 'package:onset/utils/common_utils.dart';
 import 'package:onset/utils/context_extensions.dart';
+import 'package:onset/utils/settings_lookup.dart';
+import 'package:onset/widgets/cast_button.dart';
+import 'package:onset/widgets/coach_mark.dart';
 import 'package:onset/widgets/motion/rolling_number.dart';
 import 'package:onset/widgets/motion/signal_ping.dart';
+import 'package:onset/widgets/new_feature_pill.dart';
 import 'package:onset/widgets/profile_picture.dart';
+import 'package:onset/widgets/recommendations/recommended_channels.dart';
+import 'package:onset/widgets/share_sheet.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
 import 'package:onset/widgets/uptime.dart';
@@ -152,6 +164,10 @@ class VideoOverlay extends StatelessWidget {
   /// that decides whether it is too loud or too dim.
   final VoidCallback? onLongPressStats;
 
+  final Vod? latestBroadcast;
+
+  final VoidCallback? onOpenFollowedChannels;
+
   /// The room the top row keeps for the latency pill.
   static const latencySlotKey = ValueKey('latency-slot');
 
@@ -161,6 +177,8 @@ class VideoOverlay extends StatelessWidget {
     required this.chatStore,
     required this.settingsStore,
     this.onLongPressStats,
+    this.latestBroadcast,
+    this.onOpenFollowedChannels,
   });
 
   @override
@@ -221,6 +239,14 @@ class VideoOverlay extends StatelessWidget {
             },
           )
         : const SizedBox.shrink();
+
+    final shareButton = Builder(
+      builder: (buttonContext) => _PlayerButton(
+        tooltip: l.livePlayerShareChannel,
+        glyph: PlayerGlyphKind.share,
+        onPressed: () => _share(buttonContext),
+      ),
+    );
 
     final videoSettingsButton = _PlayerButton(
       tooltip: l.livePlayerQualityAndSettings,
@@ -393,16 +419,48 @@ class VideoOverlay extends StatelessWidget {
                       )
                     else
                       const Spacer(),
+                    if (name != null &&
+                        login.isNotEmpty &&
+                        Recommendations.of(context) != null)
+                      _PlayerButton(
+                        key: const ValueKey('similar-channels'),
+                        tooltip: l.recommendationsSimilarTooltip,
+                        glyph: PlayerGlyphKind.eye,
+                        onPressed: () => unawaited(
+                          showSimilarChannels(
+                            context,
+                            login: login,
+                            name: name,
+                          ),
+                        ),
+                      ),
                     videosButton,
                     if (fullScreen && landscape) chatOverlayButton,
                   ],
                 ),
               ),
               Center(
-                child: FilledButton.tonalIcon(
-                  onPressed: openVideos,
-                  icon: const Icon(Icons.video_library_outlined),
-                  label: Text(l.profilePastBroadcasts),
+                child: OfflineChannelMessage(
+                  name: name,
+                  failed:
+                      offlineChannelInfo == null &&
+                      videoStore is StreamInfoStatus &&
+                      (videoStore as StreamInfoStatus).infoUnavailable,
+                  onRetry: videoStore.handleRefresh,
+                  action: switch (latestBroadcast) {
+                    final vod? => FilledButton.tonalIcon(
+                      key: const ValueKey('latest-broadcast'),
+                      onPressed: () =>
+                          VodScreen.open(context, vodId: vod.id, vod: vod),
+                      icon: const Icon(Icons.play_circle_outline_rounded),
+                      label: Text(l.streamWatchLatestBroadcast),
+                    ),
+                    null => FilledButton.tonalIcon(
+                      onPressed: openVideos,
+                      icon: const Icon(Icons.video_library_outlined),
+                      label: Text(l.profilePastBroadcasts),
+                    ),
+                  },
                 ),
               ),
               Positioned(
@@ -448,6 +506,12 @@ class VideoOverlay extends StatelessWidget {
               child: Row(
                 children: [
                   backButton,
+                  if (onOpenFollowedChannels case final open?)
+                    _PlayerButton(
+                      tooltip: l.followedDrawerTitle,
+                      glyph: PlayerGlyphKind.sidebar,
+                      onPressed: open,
+                    ),
                   if (showIdentity)
                     Expanded(
                       child: _ChannelIdentity(
@@ -493,9 +557,29 @@ class VideoOverlay extends StatelessWidget {
                     ),
                   ),
                   videosButton,
+                  if (landscape) shareButton,
                   if (fullScreen && landscape) chatOverlayButton,
                   if (landscape) fillScreenButton,
-                  if (!Platform.isIOS || isIPad()) videoSettingsButton,
+                  if (videoStore case final IvsVideoStore ivs)
+                    CastButton(
+                      media: () => liveCastMedia(ivs, streamInfo),
+                      onCastStarted: () {
+                        if (!ivs.paused) ivs.handlePausePlay();
+                      },
+                      onCastStopped: () {
+                        if (ivs.paused) ivs.handlePausePlay();
+                      },
+                    ),
+                  if (!Platform.isIOS || isIPad())
+                    if (Platform.isAndroid && videoStore is IvsVideoStore)
+                      CoachMark(
+                        feature: NewFeature.floatingPlayer,
+                        after: NewFeature.cast,
+                        message: l.coachMarkPopOut,
+                        child: videoSettingsButton,
+                      )
+                    else
+                      videoSettingsButton,
                   // The latency pill is drawn by the channel screen over
                   // this spot, outside the controls that hide: the row
                   // keeps the room it needs.
@@ -560,6 +644,15 @@ class VideoOverlay extends StatelessWidget {
     );
   }
 
+  String get _channelUrl => 'https://www.twitch.tv/${chatStore.channelName}';
+
+  Future<void> _share(BuildContext context) => showShareSheet(
+    context,
+    url: _channelUrl,
+    channelId: chatStore.channelId,
+    channelName: chatStore.displayName,
+  );
+
   void _openChatters(BuildContext context, String userLogin) =>
       showOnsetSheet<void>(
         context: context,
@@ -576,8 +669,9 @@ class VideoOverlay extends StatelessWidget {
   /// Quality, volume, captions and the measurement (a sheet, in the frame
   /// of the channel sheets).
   void _openSettings(BuildContext context) {
+    final screenContext = context;
     videoStore.updateStreamQualities();
-    showOnsetSheet<void>(
+    final sheet = showOnsetSheet<void>(
       context: context,
       isScrollControlled: false,
       builder: (context) {
@@ -593,65 +687,94 @@ class VideoOverlay extends StatelessWidget {
             // One scrollable list holds the qualities and the IVS
             // measurement entries so the sheet never overflows in landscape.
             Flexible(
-              child: Observer(
-                builder: (context) => ListView(
-                  shrinkWrap: true,
-                  primary: false,
-                  padding: const EdgeInsets.only(bottom: 18),
-                  children: [
-                    ...videoStore.availableStreamQualities.map((quality) {
-                      final selected = videoStore.streamQuality == quality;
-                      return Semantics(
-                        selected: selected,
-                        inMutuallyExclusiveGroup: true,
-                        child: SheetRow(
-                          label: qualityLabel(quality, context.l10n),
-                          minHeight: 46,
-                          trailing: AnimatedOpacity(
-                            opacity: selected ? 1 : 0,
-                            duration: const Duration(milliseconds: 160),
-                            // A selected check is one of the four states
-                            // the accent is reserved for.
-                            child: SheetGlyph(
-                              SheetGlyphKind.check,
-                              strokeWidth: 2.4,
-                              color: accent,
-                            ),
-                          ),
-                          onTap: () {
-                            videoStore.setStreamQuality(quality);
-                            SharedPreferences.getInstance().then(
-                              (prefs) => prefs.setString(
-                                'last_stream_quality',
-                                quality,
+              child: ListView(
+                shrinkWrap: true,
+                primary: false,
+                padding: const EdgeInsets.only(bottom: 18),
+                children: [
+                  Observer(
+                    builder: (context) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ...videoStore.availableStreamQualities.map((quality) {
+                          final selected = videoStore.streamQuality == quality;
+                          final bitrate = switch (videoStore) {
+                            final IvsVideoStore ivs =>
+                              ivs.qualityLadder.bitrateOf(quality),
+                            _ => null,
+                          };
+                          return Semantics(
+                            selected: selected,
+                            inMutuallyExclusiveGroup: true,
+                            child: SheetRow(
+                              label: qualityLabel(quality, context.l10n),
+                              detail: bitrate == null
+                                  ? null
+                                  : formatBitrate(bitrate, context.l10n),
+                              minHeight: 46,
+                              trailing: AnimatedOpacity(
+                                opacity: selected ? 1 : 0,
+                                duration: const Duration(milliseconds: 160),
+                                // A selected check is one of the four states
+                                // the accent is reserved for.
+                                child: SheetGlyph(
+                                  SheetGlyphKind.check,
+                                  strokeWidth: 2.4,
+                                  color: accent,
+                                ),
                               ),
-                            );
-                            Navigator.pop(context);
-                          },
-                        ),
-                      );
-                    }),
-                    if (videoStore case final IvsVideoStore ivs) ...[
-                      SheetSectionLabel(
-                        context.l10n.playerVolume,
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                              onTap: () {
+                                videoStore.setStreamQuality(quality);
+                                SharedPreferences.getInstance().then(
+                                  (prefs) => prefs.setString(
+                                    'last_stream_quality',
+                                    quality,
+                                  ),
+                                );
+                                Navigator.pop(context);
+                              },
+                            ),
+                          );
+                        }),
+                        if (videoStore case final IvsVideoStore ivs)
+                          for (final quality
+                              in ivs.qualityLadder.unavailableBesides(
+                                ivs.availableStreamQualities,
+                              ))
+                            SheetRow(
+                              label: qualityLabel(quality.name, context.l10n),
+                              detail: unavailableQualityDetail(
+                                quality,
+                                context.l10n,
+                              ),
+                              minHeight: 46,
+                            ),
+                      ],
+                    ),
+                  ),
+                  if (videoStore case final IvsVideoStore ivs) ...[
+                    SheetSectionLabel(
+                      context.l10n.playerVolume,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    ),
+                    // Own Observer so dragging the slider does not rebuild
+                    // the whole quality list.
+                    Observer(
+                      builder: (context) => VolumeRow(
+                        muted: ivs.muted,
+                        volume: ivs.volume,
+                        onToggleMute: ivs.toggleMute,
+                        onVolumeChanged: ivs.setVolume,
                       ),
-                      // Own Observer so dragging the slider does not rebuild
-                      // the whole quality list.
-                      Observer(
-                        builder: (context) => VolumeRow(
-                          muted: ivs.muted,
-                          volume: ivs.volume,
-                          onToggleMute: ivs.toggleMute,
-                          onVolumeChanged: ivs.setVolume,
-                        ),
-                      ),
-                      CaptionMenu(captions: ivs.captions),
-                      SheetSectionLabel(
-                        context.l10n.livePlayerMeasurement,
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-                      ),
-                      Semantics(
+                    ),
+                    CaptionMenu(captions: ivs.captions),
+                    SheetSectionLabel(
+                      context.l10n.livePlayerMeasurement,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+                    ),
+                    Observer(
+                      builder: (context) => Semantics(
                         toggled: ivs.statsVisible,
                         child: SheetRow(
                           glyph: SheetGlyphKind.poll,
@@ -670,30 +793,94 @@ class VideoOverlay extends StatelessWidget {
                           },
                         ),
                       ),
-                      SheetRow(
-                        glyph: SheetGlyphKind.refresh,
-                        label: context.l10n.livePlayerResetStats,
-                        detail: context.l10n.livePlayerResetStatsDetail,
-                        onTap: () {
-                          ivs.resetStats();
-                          Navigator.pop(context);
-                        },
-                      ),
-                    ],
+                    ),
+                    SheetRow(
+                      glyph: SheetGlyphKind.refresh,
+                      label: context.l10n.livePlayerResetStats,
+                      detail: context.l10n.livePlayerResetStatsDetail,
+                      onTap: () {
+                        ivs.resetStats();
+                        Navigator.pop(context);
+                      },
+                    ),
                   ],
-                ),
+                  if (Platform.isAndroid)
+                    ..._playbackRows(context, videoStore, screenContext),
+                  SheetRow(
+                    glyph: SheetGlyphKind.share,
+                    label: context.l10n.livePlayerShareChannel,
+                    onTap: () => _share(context),
+                  ),
+                ],
               ),
             ),
           ],
         );
       },
     );
+    videoStore.holdOverlayUntil(sheet);
   }
+}
+
+List<Widget> _playbackRows(
+  BuildContext context,
+  PlayerController videoStore,
+  BuildContext screenContext,
+) {
+  final l = context.l10n;
+  final settings = videoStore.settingsStore;
+  return [
+    SheetSectionLabel(
+      l.livePlayerPlayback,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    ),
+    if (videoStore case final IvsVideoStore ivs)
+      Observer(
+        builder: (context) => SheetRow(
+          key: const ValueKey('pop-out'),
+          leading: const Icon(Icons.open_in_new_rounded, size: 22),
+          label: l.popOutButton,
+          trailing: settings.isNewFeature(NewFeature.floatingPlayer.name)
+              ? const NewFeaturePill()
+              : null,
+          onTap: () {
+            settings.markFeatureSeen(NewFeature.floatingPlayer.name);
+            Navigator.pop(context);
+            unawaited(popOutLive(screenContext, ivs));
+          },
+        ),
+      ),
+    Observer(
+      builder: (context) => SheetRow(
+        label: l.settingsAutoPip,
+        trailing: OnsetSwitch(
+          value: settings.autoPictureInPicture,
+          semanticsLabel: l.settingsAutoPip,
+          onChanged: (on) => settings.autoPictureInPicture = on,
+        ),
+        onTap: () =>
+            settings.autoPictureInPicture = !settings.autoPictureInPicture,
+      ),
+    ),
+    if (videoStore is IvsVideoStore)
+      Observer(
+        builder: (context) => SheetRow(
+          label: l.settingsBackgroundAudio,
+          trailing: OnsetSwitch(
+            value: settings.backgroundAudio,
+            semanticsLabel: l.settingsBackgroundAudio,
+            onChanged: (on) => settings.backgroundAudio = on,
+          ),
+          onTap: () => settings.backgroundAudio = !settings.backgroundAudio,
+        ),
+      ),
+  ];
 }
 
 /// A 44 dp control over the video: a glyph with its soft shadow.
 class _PlayerButton extends StatelessWidget {
   const _PlayerButton({
+    super.key,
     required this.tooltip,
     required this.glyph,
     required this.onPressed,
@@ -1022,30 +1209,34 @@ class _LiveStats extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTapViewers,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
-          children: [
-            if (!large)
-              const PlayerGlyph(
-                PlayerGlyphKind.eye,
-                color: _Over.text,
-                size: 14,
-                shadow: true,
-              ),
-            Semantics(
-              label: context.l10n.streamViewers(count: viewers),
-              child: ExcludeSemantics(
-                child: RollingNumber(
-                  NumberFormat().format(viewers),
-                  style: style,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              if (!large)
+                const PlayerGlyph(
+                  PlayerGlyphKind.eye,
+                  color: _Over.text,
+                  size: 14,
+                  shadow: true,
+                ),
+              Semantics(
+                label: context.l10n.streamViewers(count: viewers),
+                child: ExcludeSemantics(
+                  child: RollingNumber(
+                    NumberFormat().format(viewers),
+                    style: style,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
+    final hideCount = viewerCountsHidden(context);
     if (large) {
       return Row(
         mainAxisSize: MainAxisSize.min,
@@ -1056,8 +1247,7 @@ class _LiveStats extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                count,
-                Text(' · ', style: style),
+                if (!hideCount) ...[count, Text(' · ', style: style)],
                 Flexible(child: uptime),
               ],
             ),
@@ -1080,7 +1270,7 @@ class _LiveStats extends StatelessWidget {
             ],
           ),
         ),
-        Flexible(child: count),
+        if (!hideCount) Flexible(child: count),
       ],
     );
   }
@@ -1156,4 +1346,72 @@ class _LongPressListenerState extends State<_LongPressListener> {
       child: widget.child,
     );
   }
+}
+
+class OfflineChannelMessage extends StatelessWidget {
+  const OfflineChannelMessage({
+    super.key,
+    required this.name,
+    required this.failed,
+    required this.onRetry,
+    required this.action,
+  });
+
+  final String? name;
+  final bool failed;
+  final Future<void> Function() onRetry;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    const style = TextStyle(
+      fontSize: 14,
+      height: 1.4,
+      color: Colors.white,
+      shadows: [Shadow(blurRadius: 8, color: Colors.black54)],
+    );
+    final name = this.name;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          Text(
+            failed
+                ? l.streamOfflineLoadFailed
+                : name == null
+                ? l.streamCheckBackSoonGeneric
+                : l.streamCheckBackSoon(name: name),
+            textAlign: TextAlign.center,
+            style: style,
+          ),
+          if (failed)
+            FilledButton.tonalIcon(
+              key: const ValueKey('offline-retry'),
+              onPressed: () => onRetry(),
+              icon: const Icon(Icons.refresh_rounded),
+              label: Text(l.commonTryAgain),
+            )
+          else
+            action,
+        ],
+      ),
+    );
+  }
+}
+
+CastMedia? liveCastMedia(IvsVideoStore player, StreamTwitch stream) {
+  final url = player.url;
+  if (url == null) return null;
+  return CastMedia(
+    url: url,
+    title: stream.title.trim(),
+    subtitle: getReadableName(stream.userName, stream.userLogin),
+    imageUrl: stream.thumbnailUrl
+        .replaceFirst('{width}', '1280')
+        .replaceFirst('{height}', '720'),
+    live: true,
+  );
 }

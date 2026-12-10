@@ -4,12 +4,25 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:mobx/mobx.dart';
+import 'package:onset/apis/twitch_community_service.dart';
 import 'package:onset/apis/twitch_points_service.dart';
+import 'package:onset/apis/twitch_viewer_actions_service.dart';
 import 'package:onset/apis/twitch_watch_streak_service.dart';
 import 'package:onset/models/celebration.dart';
+import 'package:onset/models/channel_leaderboards.dart';
+import 'package:onset/models/community_goal.dart';
 import 'package:onset/models/community_points.dart';
+import 'package:onset/models/creator_goal.dart';
+import 'package:onset/models/drop_campaign.dart';
 import 'package:onset/models/hermes.dart';
+import 'package:onset/models/legendary_collection.dart';
+import 'package:onset/models/private_callout.dart';
+import 'package:onset/models/resub_notification.dart';
+import 'package:onset/models/stream_push.dart';
+import 'package:onset/models/unlockable_emote.dart';
 import 'package:onset/models/watch_streak.dart';
+import 'package:onset/models/weekly_rewards.dart';
+import 'package:onset/screens/channel/chat/mod_tools/mod_events.dart';
 import 'package:onset/services/hermes_client.dart';
 
 part 'channel_events_store.g.dart';
@@ -66,6 +79,385 @@ abstract class ChannelEventsStoreBase with Store {
   /// The viewer's watch streak here; none read without it.
   final TwitchWatchStreakService? _watchStreakService;
 
+  final TwitchViewerActionsService? _viewerActionsService;
+
+  @readonly
+  var _sharingWatchStreak = false;
+
+  @computed
+  bool get canShareWatchStreak {
+    final streak = _watchStreak;
+    return _viewerActionsService != null &&
+        streak != null &&
+        streak.canShare &&
+        streak.milestoneId != null;
+  }
+
+  @action
+  Future<ViewerActionOutcome?> shareWatchStreak() async {
+    final service = _viewerActionsService;
+    final streak = _watchStreak;
+    final milestoneId = streak?.milestoneId;
+    if (_sharingWatchStreak ||
+        service == null ||
+        streak == null ||
+        milestoneId == null ||
+        !canShareWatchStreak) {
+      return null;
+    }
+    _sharingWatchStreak = true;
+    try {
+      final token = await _tokenProvider?.call();
+      if (token == null || token.isEmpty) return ViewerActionOutcome.signedOut;
+      final outcome = await service.shareWatchStreak(
+        channelId: channelId,
+        milestoneId: milestoneId,
+        authToken: token,
+      );
+      if (outcome == ViewerActionOutcome.done) {
+        runInAction(() => _watchStreak = streak.shared());
+      }
+      return outcome;
+    } finally {
+      runInAction(() => _sharingWatchStreak = false);
+    }
+  }
+
+  final TwitchCommunityService? _communityService;
+
+  final _watchStreakChanges = StreamController<WatchStreakChange>.broadcast();
+
+  Stream<WatchStreakChange> get watchStreakChanges =>
+      _watchStreakChanges.stream;
+
+  @readonly
+  ResubNotification? _resubNotification;
+
+  @readonly
+  var _sharingResub = false;
+
+  final _sharedResubTokens = <String>{};
+
+  @computed
+  bool get canShareResub =>
+      _viewerActionsService != null &&
+      _resubNotification != null &&
+      channelLogin != null;
+
+  Future<void> _refreshResub(String token) async {
+    final service = _communityService;
+    if (service == null) return;
+    final resub = await service.getResubNotification(
+      channelId: channelId,
+      authToken: token,
+    );
+    runInAction(
+      () => _resubNotification =
+          resub == null || _sharedResubTokens.contains(resub.tokenId)
+          ? null
+          : resub,
+    );
+  }
+
+  bool get hasCommunityGoals => _communityService != null;
+
+  Future<List<CommunityGoal>?> loadCommunityGoals() async {
+    final service = _communityService;
+    if (service == null) return null;
+    return service.getCommunityGoals(
+      channelId: channelId,
+      authToken: await _tokenProvider?.call(),
+    );
+  }
+
+  Future<GoalContributionResult> contributeToGoal(
+    CommunityGoal goal,
+    int amount,
+  ) async {
+    final service = _viewerActionsService;
+    if (service == null) return GoalContributionResult.failed;
+    final token = await _tokenProvider?.call();
+    if (token == null || token.isEmpty) return GoalContributionResult.signedOut;
+    final result = await service.contributeToGoal(
+      channelId: channelId,
+      goalId: goal.id,
+      amount: amount,
+      authToken: token,
+    );
+    if (result == GoalContributionResult.contributed) await refreshPoints();
+    return result;
+  }
+
+  bool get hasLeaderboards => _communityService != null;
+
+  @readonly
+  List<DropCampaign> _dropCampaigns = const [];
+
+  @readonly
+  String? _claimingDropId;
+
+  DateTime? _dropsAskedAt;
+
+  static const _dropsFreshFor = Duration(minutes: 1);
+
+  final _announcedDropCampaigns = <String>{};
+
+  final _communityDrops = StreamController<DropCampaign>.broadcast();
+
+  Stream<DropCampaign> get communityDrops => _communityDrops.stream;
+
+  Future<void> refreshDrops({bool force = false}) async {
+    final service = _communityService;
+    if (service == null) return;
+    final askedAt = _dropsAskedAt;
+    if (!force &&
+        askedAt != null &&
+        clock.now().difference(askedAt) < _dropsFreshFor) {
+      return;
+    }
+    _dropsAskedAt = clock.now();
+    final campaigns = await service.getDropCampaigns(
+      channelId: channelId,
+      authToken: await _tokenProvider?.call(),
+    );
+    if (campaigns == null) {
+      _dropsAskedAt = null;
+      return;
+    }
+    runInAction(() => _dropCampaigns = campaigns);
+    if (isChannelLive?.call() == false) return;
+    for (final campaign in campaigns) {
+      if (_announcedDropCampaigns.add(campaign.id) &&
+          !_communityDrops.isClosed) {
+        _communityDrops.add(campaign);
+      }
+    }
+  }
+
+  @action
+  Future<DropClaimResult?> claimDrop(TimedDrop drop) async {
+    final service = _viewerActionsService;
+    final instance = drop.progress?.dropInstanceId;
+    if (service == null || instance == null || _claimingDropId != null) {
+      return null;
+    }
+    _claimingDropId = drop.id;
+    try {
+      final token = await _tokenProvider?.call();
+      if (token == null || token.isEmpty) return DropClaimResult.signedOut;
+      final result = await service.claimDrop(
+        dropInstanceId: instance,
+        authToken: token,
+      );
+      if (result.isClaimed) await refreshDrops(force: true);
+      return result;
+    } finally {
+      runInAction(() => _claimingDropId = null);
+    }
+  }
+
+  @readonly
+  WeeklyRewards? _weeklyRewards;
+
+  Future<void> refreshWeeklyRewards() async {
+    final service = _communityService;
+    if (service == null) return;
+    final token = await _tokenProvider?.call();
+    if (token == null || token.isEmpty) return;
+    try {
+      final rewards = await service.getWeeklyRewards(
+        channelId: channelId,
+        authToken: token,
+      );
+      runInAction(() => _weeklyRewards = rewards);
+    } catch (e) {
+      debugPrint('Weekly rewards unreadable (${e.runtimeType})');
+    }
+  }
+
+  @readonly
+  LegendaryCollection? _legendaryCollection;
+
+  Future<void> refreshLegendaryCollection() async {
+    final service = _communityService;
+    if (service == null) return;
+    try {
+      final collection = await service.getLegendaryCollection(
+        channelId: channelId,
+        authToken: await _tokenProvider?.call(),
+      );
+      runInAction(() => _legendaryCollection = collection);
+    } catch (e) {
+      debugPrint('Hype chests unreadable (${e.runtimeType})');
+    }
+  }
+
+  @readonly
+  var _openingChests = false;
+
+  bool get canOpenChests => _viewerActionsService != null;
+
+  @action
+  Future<ChestOpening?> openChests() async {
+    final service = _viewerActionsService;
+    final before = _legendaryCollection;
+    if (service == null ||
+        before == null ||
+        before.unopenedChests == 0 ||
+        _openingChests) {
+      return null;
+    }
+    _openingChests = true;
+    try {
+      final token = await _tokenProvider?.call();
+      if (token == null || token.isEmpty) {
+        return const ChestOpening(ViewerActionOutcome.signedOut);
+      }
+      final outcome = await service.openChests(
+        channelId: channelId,
+        freeCount: before.freeChests,
+        paidCount: before.paidChests,
+        authToken: token,
+      );
+      if (outcome != ViewerActionOutcome.done) return ChestOpening(outcome);
+      await refreshLegendaryCollection();
+      final after = _legendaryCollection;
+      return ChestOpening(
+        outcome,
+        revealed: after == null ? const [] : after.newlyOwnedSince(before),
+      );
+    } finally {
+      runInAction(() => _openingChests = false);
+    }
+  }
+
+  @readonly
+  CommunityMoment? _moment;
+
+  @readonly
+  var _claimingMoment = false;
+
+  final _communityMoments = StreamController<CommunityMoment>.broadcast();
+
+  final _privateCallouts = StreamController<PrivateCallout>.broadcast();
+
+  Stream<PrivateCallout> get privateCallouts => _privateCallouts.stream;
+
+  final _shownCallouts = <String>{};
+
+  void _applyPrivateCallout(HermesEvent event) {
+    final callout = PrivateCallout.fromEvent(event.data);
+    if (callout == null || !_shownCallouts.add(callout.id)) return;
+    if (!_privateCallouts.isClosed) _privateCallouts.add(callout);
+  }
+
+  final _predictionWins = StreamController<PredictionWin>.broadcast();
+
+  Stream<PredictionWin> get predictionWins => _predictionWins.stream;
+
+  final _celebratedWins = <String>{};
+
+  void _applyPredictionWin(HermesEvent event) {
+    if (!event.topic.startsWith('predictions-user-v1.')) return;
+    final win = PredictionWin.fromEvent(event.type, event.data);
+    if (win == null || !_celebratedWins.add(win.eventId)) return;
+    if (!_predictionWins.isClosed) _predictionWins.add(win);
+  }
+
+  Stream<CommunityMoment> get communityMoments => _communityMoments.stream;
+
+  bool get canClaimMoments => _viewerActionsService != null;
+
+  void _applyMoment(HermesEvent event) {
+    if (viewerId == null) return;
+    final moment = CommunityMoment.fromEvent(event.data);
+    if (moment == null || moment.id == _moment?.id) return;
+    runInAction(() => _moment = moment);
+    if (!_communityMoments.isClosed) _communityMoments.add(moment);
+  }
+
+  @action
+  Future<MomentClaimResult?> claimMoment() async {
+    final service = _viewerActionsService;
+    final moment = _moment;
+    if (service == null || moment == null || _claimingMoment) return null;
+    _claimingMoment = true;
+    try {
+      final token = await _tokenProvider?.call();
+      if (token == null || token.isEmpty) return MomentClaimResult.signedOut;
+      final result = await service.claimMoment(
+        momentId: moment.id,
+        authToken: token,
+      );
+      if (result.isClaimed || result == MomentClaimResult.expired) {
+        runInAction(() => _moment = null);
+      }
+      return result;
+    } finally {
+      runInAction(() => _claimingMoment = false);
+    }
+  }
+
+  bool get canUnlockEmotes => _communityService != null;
+
+  Future<List<UnlockableEmote>?> loadUnlockableEmotes() async =>
+      _communityService?.getUnlockableEmotes(channelId: channelId);
+
+  @action
+  Future<PointsActionResult> unlockChosenEmote(
+    PointsReward reward,
+    String emoteId,
+  ) async {
+    final result = await _runPointsAction(
+      (token) => _pointsService.unlockChosenEmote(
+        channelId: channelId,
+        cost: reward.cost,
+        emoteId: emoteId,
+        modified: reward.automaticType == 'CHOSEN_MODIFIED_SUB_EMOTE_UNLOCK',
+        authToken: token,
+      ),
+      what: redeemAction,
+    );
+    if (result.isSuccess) _sayEntitlementsChanged();
+    return result;
+  }
+
+  Future<ChannelLeaderboards?> loadLeaderboards() async {
+    final service = _communityService;
+    if (service == null) return null;
+    final token = await _tokenProvider?.call();
+    return service.getLeaderboards(channelId: channelId, authToken: token);
+  }
+
+  @action
+  Future<ViewerActionOutcome?> shareResub({String? message}) async {
+    final service = _viewerActionsService;
+    final resub = _resubNotification;
+    final login = channelLogin;
+    if (_sharingResub || service == null || resub == null || login == null) {
+      return null;
+    }
+    _sharingResub = true;
+    try {
+      final token = await _tokenProvider?.call();
+      if (token == null || token.isEmpty) return ViewerActionOutcome.signedOut;
+      final outcome = await service.shareResub(
+        channelLogin: login,
+        tokenId: resub.tokenId,
+        message: message,
+        authToken: token,
+      );
+      if (outcome == ViewerActionOutcome.done) {
+        _sharedResubTokens.add(resub.tokenId);
+        runInAction(() => _resubNotification = null);
+        await _refreshResub(token);
+      }
+      return outcome;
+    } finally {
+      runInAction(() => _sharingResub = false);
+    }
+  }
+
   ChannelEventsStoreBase({
     required this.channelId,
     this.channelLogin,
@@ -75,10 +467,16 @@ abstract class ChannelEventsStoreBase with Store {
     HermesClient? client,
     TwitchPointsService? pointsService,
     TwitchWatchStreakService? watchStreakService,
+    TwitchViewerActionsService? viewerActionsService,
+    TwitchCommunityService? communityService,
     Future<String?> Function()? tokenProvider,
-  }) : _client = client ?? HermesClient(tokenProvider: tokenProvider),
+    Future<bool> Function(String channelId)? paidPromotionOf,
+  }) : _paidPromotionOf = paidPromotionOf,
+       _client = client ?? HermesClient(tokenProvider: tokenProvider),
        _pointsService = pointsService ?? TwitchPointsService.withDefaults(),
        _watchStreakService = watchStreakService,
+       _viewerActionsService = viewerActionsService,
+       _communityService = communityService,
        _tokenProvider = tokenProvider;
 
   /// Channel points, rewards and any running prediction.
@@ -104,6 +502,71 @@ abstract class ChannelEventsStoreBase with Store {
   /// After a refusal or an error, not asked again for a while.
   static const _watchStreakBackoff = Duration(minutes: 10);
 
+  final Future<bool> Function(String channelId)? _paidPromotionOf;
+
+  @readonly
+  List<String>? _contentLabels;
+
+  @readonly
+  var _paidPromotion = false;
+
+  Future<void> _readPaidPromotion() async {
+    final read = _paidPromotionOf;
+    if (read == null) return;
+    try {
+      final disclosed = await read(channelId);
+      runInAction(() => _paidPromotion = disclosed);
+    } catch (e) {
+      debugPrint('Paid promotion unavailable: ${e.runtimeType}');
+    }
+  }
+
+  @action
+  void _applyContentLabels(HermesEvent event) {
+    final list = event.data['content_classification_labels'];
+    if (list is! List) return;
+    _contentLabels = [
+      for (final label in list)
+        if (label is Map &&
+            label['label_id'] is String &&
+            label['is_enabled'] != false)
+          label['label_id'] as String,
+    ];
+  }
+
+  @readonly
+  int? _bitsBalance;
+
+  @readonly
+  var _giftedSinceJoining = 0;
+
+  final _countedGifts = <String>{};
+
+  @action
+  void _applyBitsBalance(HermesEvent event) {
+    final balance = event.data['balance'];
+    if (balance is num && balance.isFinite && balance >= 0) {
+      _bitsBalance = balance.toInt();
+    }
+  }
+
+  @action
+  void _applySubGifts(HermesEvent event) {
+    final data = event.data;
+    final count = data['count'];
+    final uuid = data['uuid'];
+    if (event.type != 'mystery-gift-purchase' ||
+        data['channel_id'] != channelId ||
+        count is! num ||
+        !count.isFinite ||
+        count <= 0 ||
+        uuid is! String ||
+        !_countedGifts.add(uuid)) {
+      return;
+    }
+    _giftedSinceJoining += count.toInt();
+  }
+
   /// The celebration waiting to be played. The overlay clears it when done.
   @readonly
   Celebration? _celebration;
@@ -126,12 +589,17 @@ abstract class ChannelEventsStoreBase with Store {
     await _client.subscribeAll([
       ...HermesTopics.forChannel(channelId),
       if (viewer != null) ...HermesTopics.forViewer(viewer),
+      if (viewer != null) ...HermesTopics.forViewerInChannel(viewer, channelId),
     ]);
 
     // Not awaited: the balance appearing a moment later is fine, a channel
     // opening a moment later is not.
     unawaited(refreshPoints());
     unawaited(refreshWatchStreak());
+    unawaited(refreshDrops());
+    unawaited(refreshWeeklyRewards());
+    unawaited(refreshLegendaryCollection());
+    unawaited(_readPaidPromotion());
 
     _startPointsPolling();
   }
@@ -231,12 +699,17 @@ abstract class ChannelEventsStoreBase with Store {
       _watchStreakAskedAt = null;
       return;
     }
+    unawaited(_refreshResub(token));
     final streak = await service.getWatchStreak(
       channelId: channelId,
       authToken: token,
     );
     _watchStreakFailed = streak == null;
+    final change = watchStreakChange(_watchStreak, streak);
     runInAction(() => _watchStreak = streak);
+    if (change != null && !_watchStreakChanges.isClosed) {
+      _watchStreakChanges.add(change);
+    }
   }
 
   /// True while a redeem or a bet is in flight, so the sheet can disable its
@@ -253,15 +726,52 @@ abstract class ChannelEventsStoreBase with Store {
   Future<PointsActionResult> redeemReward(
     PointsReward reward, {
     String? userInput,
-  }) => _runPointsAction(
-    (token) => _pointsService.redeemReward(
+  }) async {
+    final result = await _runPointsAction(
+      (token) => _pointsService.redeemReward(
+        channelId: channelId,
+        reward: reward,
+        authToken: token,
+        userInput: userInput,
+      ),
+      what: redeemAction,
+    );
+    if (result.status == PointsActionStatus.success &&
+        unlocksEmotes(reward.automaticType)) {
+      _sayEntitlementsChanged();
+    }
+    return result;
+  }
+
+  final _entitlementChanges = StreamController<void>.broadcast();
+
+  final _shoutouts = StreamController<ShoutoutNotice>.broadcast();
+
+  Stream<ShoutoutNotice> get shoutouts => _shoutouts.stream;
+
+  final _streamPushes = StreamController<StreamPush>.broadcast();
+
+  Stream<StreamPush> get streamPushes => _streamPushes.stream;
+
+  void _applyStreamPush(HermesEvent event) {
+    final push = parseStreamPush(event.type, event.data);
+    if (push != null && !_streamPushes.isClosed) _streamPushes.add(push);
+  }
+
+  void _applyShoutout(HermesEvent event) {
+    final shoutout = parseShoutout(
+      event.type,
+      event.data,
       channelId: channelId,
-      reward: reward,
-      authToken: token,
-      userInput: userInput,
-    ),
-    what: redeemAction,
-  );
+    );
+    if (shoutout != null && !_shoutouts.isClosed) _shoutouts.add(shoutout);
+  }
+
+  Stream<void> get entitlementChanges => _entitlementChanges.stream;
+
+  void _sayEntitlementsChanged() {
+    if (!_entitlementChanges.isClosed) _entitlementChanges.add(null);
+  }
 
   /// Collects the bonus chest.
   ///
@@ -307,6 +817,58 @@ abstract class ChannelEventsStoreBase with Store {
     ),
     what: predictAction,
   );
+
+  final _predictionAccess = <String, PredictionAccess>{};
+
+  Future<PredictionAccess> predictionAccess(String eventId) async {
+    final known = _predictionAccess[eventId];
+    if (known != null) return known;
+    final token = await _tokenProvider?.call();
+    if (token == null || token.isEmpty) return PredictionAccess.unknown;
+    final PredictionAccess? access;
+    try {
+      access = await _pointsService.fetchPredictionAccess(
+        eventId: eventId,
+        authToken: token,
+      );
+    } catch (e) {
+      debugPrint('Prediction access unreadable (${e.runtimeType})');
+      return PredictionAccess.unknown;
+    }
+    if (access == null) return PredictionAccess.unknown;
+    return _predictionAccess[eventId] = access;
+  }
+
+  void rememberPredictionRestriction(
+    String eventId,
+    PredictionRestriction restriction,
+  ) {
+    _predictionAccess[eventId] =
+        (_predictionAccess[eventId] ?? PredictionAccess.unknown)
+            .withRestriction(restriction);
+  }
+
+  Future<PointsActionResult> acceptPredictionTerms({
+    bool temporaryBadgeEnabled = true,
+  }) async {
+    final token = await _tokenProvider?.call();
+    if (token == null || token.isEmpty) {
+      return const PointsActionResult(
+        PointsActionStatus.notAuthenticated,
+        'no_token',
+      );
+    }
+    final result = PointsActionResult.fromError(
+      await _pointsService.acceptPredictionTerms(
+        temporaryBadgeEnabled: temporaryBadgeEnabled,
+        authToken: token,
+      ),
+    );
+    if (result.isSuccess) {
+      _predictionAccess.updateAll((_, access) => access.withTermsAccepted());
+    }
+    return result;
+  }
 
   /// Shared plumbing for the write mutations: guard, token, classify, refresh.
   ///
@@ -378,6 +940,9 @@ abstract class ChannelEventsStoreBase with Store {
     }
   }
 
+  @visibleForTesting
+  void applyEventForTest(HermesEvent event) => _routeEvent(event);
+
   void _routeEvent(HermesEvent event) {
     // Topics are suffixed with the id they concern, so a stale subscription
     // from a previous channel can never drive this one. The viewer's own
@@ -387,12 +952,29 @@ abstract class ChannelEventsStoreBase with Store {
     final isMine = viewer != null && event.topic.endsWith('.$viewer');
     if (!event.topic.endsWith('.$channelId') && !isMine) return;
 
-    if (event.topic.startsWith('celebration-events')) {
+    if (event.topic.startsWith('user-subscribe-events')) {
+      _sayEntitlementsChanged();
+    } else if (event.topic.startsWith('user-bits-updates')) {
+      _applyBitsBalance(event);
+    } else if (event.topic.startsWith('channel-sub-gifts')) {
+      _applySubGifts(event);
+    } else if (event.topic.startsWith('shoutout.')) {
+      _applyShoutout(event);
+    } else if (event.topic.startsWith('celebration-events')) {
       _applyCelebration(event);
+    } else if (event.topic.startsWith('content-classification-labels')) {
+      _applyContentLabels(event);
+    } else if (HermesTopics.sendsFlatPayloads(event.topic)) {
+      _applyStreamPush(event);
+    } else if (event.topic.startsWith('community-moments-channel')) {
+      _applyMoment(event);
+    } else if (event.topic.startsWith('private-callout.')) {
+      _applyPrivateCallout(event);
     } else if (event.topic.startsWith('creator-goals-events')) {
       _applyGoal(event);
     } else if (event.topic.startsWith('community-points') ||
         event.topic.startsWith('predictions-')) {
+      _applyPredictionWin(event);
       // The payloads differ per event and Twitch does not resend the reward
       // list, so a refetch is both simpler and more correct than trying to
       // patch the local copy from a partial update.
@@ -460,9 +1042,30 @@ abstract class ChannelEventsStoreBase with Store {
 
   @action
   void _applyGoal(HermesEvent event) {
-    final goal = event.data['goal'];
-    if (goal is Map<String, dynamic>) _creatorGoal = goal;
+    final raw = event.data['goal'];
+    if (raw is Map<String, dynamic>) _creatorGoal = raw;
+    final goal = CreatorGoal.tryParse(raw, eventType: event.type);
+    if (goal == null) return;
+    final wasReached = _goals.any(
+      (known) => known.id == goal.id && known.isReached,
+    );
+    _goals = mergeCreatorGoal(_goals, goal);
+    if (goal.isReached &&
+        !wasReached &&
+        _celebratedGoals.add(goal.id) &&
+        !_goalsReached.isClosed) {
+      _goalsReached.add(goal);
+    }
   }
+
+  @readonly
+  List<CreatorGoal> _goals = const [];
+
+  final _celebratedGoals = <String>{};
+
+  final _goalsReached = StreamController<CreatorGoal>.broadcast();
+
+  Stream<CreatorGoal> get goalsReached => _goalsReached.stream;
 
   /// Called by the overlay once an animation has finished.
   @action
@@ -513,10 +1116,26 @@ abstract class ChannelEventsStoreBase with Store {
   }
 
   void dispose() {
+    unawaited(_entitlementChanges.close());
+    unawaited(_shoutouts.close());
+    unawaited(_watchStreakChanges.close());
+    unawaited(_communityDrops.close());
+    unawaited(_communityMoments.close());
+    unawaited(_privateCallouts.close());
+    unawaited(_predictionWins.close());
+    unawaited(_streamPushes.close());
+    unawaited(_goalsReached.close());
     _pointsRefreshTimer?.cancel();
     _pointsPollTimer?.cancel();
     unawaited(_subscription?.cancel());
     _subscription = null;
     _client.dispose();
   }
+}
+
+class ChestOpening {
+  const ChestOpening(this.outcome, {this.revealed = const []});
+
+  final ViewerActionOutcome outcome;
+  final List<LegendaryEmote> revealed;
 }
