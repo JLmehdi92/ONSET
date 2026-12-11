@@ -1,5 +1,7 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_mobx/flutter_mobx.dart';
 import 'package:onset/apis/twitch_api.dart';
@@ -12,18 +14,22 @@ import 'package:onset/models/user_notice.dart';
 import 'package:onset/models/user_notice_presentation.dart';
 import 'package:onset/screens/channel/chat/chat_commands.dart';
 import 'package:onset/screens/channel/chat/chat_filters.dart';
+import 'package:onset/screens/channel/chat/moderation.dart';
 import 'package:onset/screens/channel/chat/moderation_notice.dart';
 import 'package:onset/screens/channel/chat/stores/chat_store.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_link_card.dart';
+import 'package:onset/screens/channel/chat/widgets/chat_moderation_bar.dart';
 import 'package:onset/screens/channel/chat/widgets/chat_user_modal.dart';
 import 'package:onset/screens/channel/chat/widgets/filtered_message_sheet.dart';
 import 'package:onset/screens/channel/chat/widgets/gift_bomb_recipients.dart';
+import 'package:onset/screens/channel/chat/widgets/moderation_swipe.dart';
 import 'package:onset/screens/channel/chat/widgets/overlay_chat_scope.dart';
 import 'package:onset/screens/channel/chat/widgets/power_up_frame.dart';
 import 'package:onset/screens/channel/chat/widgets/raid_welcome_card.dart';
 import 'package:onset/screens/channel/chat/widgets/reply_thread.dart';
 import 'package:onset/screens/channel/chat/widgets/user_notice_row.dart';
 import 'package:onset/theme.dart';
+import 'package:onset/utils/common_utils.dart';
 import 'package:onset/utils/context_extensions.dart';
 import 'package:onset/utils/twitch_report.dart';
 import 'package:onset/widgets/report/report_sheet.dart';
@@ -31,6 +37,8 @@ import 'package:onset/widgets/sheet/onset_panel.dart';
 import 'package:onset/widgets/sheet/onset_sheet.dart';
 import 'package:onset/widgets/sheet/sheet_glyph.dart';
 import 'package:provider/provider.dart';
+
+final _moderating = <String>{};
 
 class ChatMessage extends StatelessWidget {
   final IRCMessage ircMessage;
@@ -53,6 +61,8 @@ class ChatMessage extends StatelessWidget {
   /// In merged mode, switches the active tab to this message's source channel.
   final VoidCallback? onActivateSourceTab;
 
+  final ValueChanged<bool>? onScrollHold;
+
   const ChatMessage({
     super.key,
     required this.ircMessage,
@@ -64,6 +74,7 @@ class ChatMessage extends StatelessWidget {
     this.overrideCurrentChannelId,
     this.inputChatStore,
     this.onActivateSourceTab,
+    this.onScrollHold,
   });
 
   void onTapName(BuildContext context) {
@@ -202,6 +213,205 @@ class ChatMessage extends StatelessWidget {
                 chatStore.auth.user.details?.login.toLowerCase());
   }
 
+  bool get _canTimeOut {
+    if (!chatStore.canModerate ||
+        ircMessage.command != Command.privateMessage) {
+      return false;
+    }
+    final login = ircMessage.user;
+    final userId = ircMessage.tags['user-id'];
+    final source = ircMessage.tags['source-room-id'];
+    if (login == null || userId == null) return false;
+    if (source != null && source != chatStore.channelId) return false;
+    if (ircMessage.tags['mod'] == '1' ||
+        userId == chatStore.channelId ||
+        login.toLowerCase() == chatStore.channelName.toLowerCase()) {
+      return false;
+    }
+    final me = chatStore.auth.user.details;
+    return me == null ||
+        (userId != me.id && login.toLowerCase() != me.login.toLowerCase());
+  }
+
+  bool get _inChat => !isModal && !isInReplyThread;
+
+  bool get _canSwipe =>
+      _inChat &&
+      _canTimeOut &&
+      _canDelete &&
+      chatStore.settings.swipeToModerate;
+
+  Duration get _swipeTimeout {
+    final seconds = chatStore.settings.swipeTimeoutSeconds;
+    return kTimeoutPresets.firstWhere(
+      (duration) => duration.inSeconds == seconds,
+      orElse: () => const Duration(minutes: 10),
+    );
+  }
+
+  String get _authorName {
+    final login = ircMessage.user ?? '';
+    final display = ircMessage.tags['display-name'];
+    return display == null || display.isEmpty
+        ? login
+        : getReadableName(display, login);
+  }
+
+  static ScaffoldMessengerState? _snackShownIn;
+
+  static void _showOutcome(
+    ScaffoldMessengerState? messenger,
+    String text, {
+    SnackBarAction? action,
+  }) {
+    if (messenger == null) return;
+    if (identical(_snackShownIn, messenger)) messenger.hideCurrentSnackBar();
+    messenger
+        .showSnackBar(
+          SnackBar(
+            content: Text(text),
+            action: action,
+            persist: false,
+            dismissDirection: DismissDirection.horizontal,
+            duration: action == null
+                ? const Duration(seconds: 4)
+                : const Duration(seconds: 5),
+            onVisible: () => _snackShownIn = messenger,
+          ),
+        )
+        .closed
+        .then((_) {
+          if (identical(_snackShownIn, messenger)) _snackShownIn = null;
+        });
+  }
+
+  Future<ModerationOutcome?> _moderateOnce(
+    String action,
+    String target,
+    Future<ModerationOutcome?> Function() run,
+  ) async {
+    final key = '$action:${chatStore.channelId}:$target';
+    if (!_moderating.add(key)) return null;
+    try {
+      return await run();
+    } finally {
+      _moderating.remove(key);
+    }
+  }
+
+  void _swiped(ModerationOutcome outcome) {
+    if (outcome.ok && !chatStore.settings.swipeIntroSeen) {
+      chatStore.settings.swipeIntroSeen = true;
+    }
+  }
+
+  Future<void> _delete(BuildContext context, {bool swiped = false}) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final id = ircMessage.tags['id']!;
+    final outcome = await _moderateOnce(
+      'delete',
+      id,
+      () => chatStore.moderate(DeleteMessageCommand(id), sayInChat: !swiped),
+    );
+    if (outcome == null) return;
+    if (swiped) _swiped(outcome);
+    if (!outcome.ok) _showOutcome(messenger, outcome.message);
+  }
+
+  Future<void> _timeOut(
+    BuildContext context,
+    Duration duration, {
+    bool swiped = false,
+  }) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final l = context.l10n;
+    final name = _authorName;
+    final login = ircMessage.user!;
+    final userId = ircMessage.tags['user-id']!;
+    final outcome = await _moderateOnce(
+      'timeout',
+      userId,
+      () => chatStore.moderate(
+        TimeoutCommand(login, duration, ''),
+        userId: userId,
+        messageId: ircMessage.tags['id'],
+        sayInChat: false,
+      ),
+    );
+    if (outcome == null) return;
+    if (swiped) _swiped(outcome);
+    _showOutcome(
+      messenger,
+      outcome.message,
+      action: !outcome.ok || duration.inSeconds <= 1
+          ? null
+          : SnackBarAction(
+              label: l.commonUndo,
+              onPressed: () => _undoTimeout(messenger, l, name, login, userId),
+            ),
+    );
+  }
+
+  Future<void> _undoTimeout(
+    ScaffoldMessengerState? messenger,
+    AppLocalizations l,
+    String name,
+    String login,
+    String userId,
+  ) async {
+    final status = chatStore.modTools.statusOf(userId);
+    final banned =
+        status.banned ||
+        (ircMessage.command == Command.clearChat &&
+            ircMessage.tags['ban-duration'] == null);
+    if (banned) {
+      _showOutcome(messenger, l.chatSwipeUndoBanned(name: name));
+      return;
+    }
+    if (status.timeoutUntil case final until?
+        when !until.isAfter(clock.now())) {
+      return;
+    }
+    final undone = await chatStore.moderate(
+      UnbanCommand(login, timeout: true),
+      userId: userId,
+    );
+    if (undone != null && !undone.ok) _showOutcome(messenger, undone.message);
+  }
+
+  Future<void> _ban(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final reason = await showModerationReasonDialog(
+      context,
+      title: context.l10n.chatModBarBanTitle(name: _authorName),
+      action: context.l10n.chatModBarBan,
+      required: false,
+    );
+    if (reason == null) return;
+    final outcome = await chatStore.moderate(
+      BanCommand(ircMessage.user!, reason),
+      userId: ircMessage.tags['user-id'],
+      messageId: ircMessage.tags['id'],
+    );
+    if (outcome != null && !outcome.ok) {
+      _showOutcome(messenger, outcome.message);
+    }
+  }
+
+  String _timeoutWords(Duration duration, AppLocalizations l) =>
+      duration.inSeconds == 1
+      ? l.chatModBarPurge
+      : timeoutLength(duration.inSeconds, l);
+
+  String _compactTimeout(Duration duration, AppLocalizations l) {
+    final seconds = duration.inSeconds;
+    if (seconds == 1) return l.chatModBarPurge;
+    if (seconds % 86400 == 0) return l.chatSwipeDays(count: seconds ~/ 86400);
+    if (seconds % 3600 == 0) return l.chatSwipeHours(count: seconds ~/ 3600);
+    if (seconds % 60 == 0) return l.chatSwipeMinutes(count: seconds ~/ 60);
+    return timeoutLength(seconds, l);
+  }
+
   /// The id the viewer's "Show Message" is remembered under.
   String get _filterKey =>
       ircMessage.tags['id'] ?? 'local-${identityHashCode(ircMessage)}';
@@ -289,6 +499,15 @@ class ChatMessage extends StatelessWidget {
                 ),
               ),
             ),
+            if (_canSwipe && !chatStore.settings.swipeIntroSeen)
+              Padding(
+                key: const ValueKey('swipe-tip'),
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                child: Text(
+                  context.l10n.chatSwipeTip,
+                  style: SheetText.rowDetail.copyWith(color: colors.secondary),
+                ),
+              ),
             SheetRow(
               glyph: SheetGlyphKind.copy,
               label: context.l10n.chatCopyMessage,
@@ -377,6 +596,42 @@ class ChatMessage extends StatelessWidget {
                   );
                 },
               ),
+            if (_canTimeOut && _inChat) ...[
+              SheetRow(
+                key: const ValueKey('ban-user'),
+                glyph: SheetGlyphKind.block,
+                label: context.l10n.chatBanUser(name: _authorName),
+                danger: true,
+                onTap: () {
+                  Navigator.pop(context);
+                  _ban(outerContext);
+                },
+              ),
+              SheetSectionLabel(context.l10n.chatModBarTimeout),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final duration in kTimeoutPresets)
+                      ModerationPill(
+                        key: ValueKey('timeout-${duration.inSeconds}'),
+                        label: _timeoutWords(duration, context.l10n),
+                        semanticsLabel: context.l10n.chatSwipeTimeoutAction(
+                          duration: _timeoutWords(duration, context.l10n),
+                        ),
+                        glyph: SheetGlyphKind.timer,
+                        height: 40,
+                        onPressed: () {
+                          Navigator.pop(context);
+                          _timeOut(outerContext, duration);
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ],
         );
       },
@@ -609,6 +864,13 @@ class ChatMessage extends StatelessWidget {
 
             // Render timeouts and bans
             final banDuration = ircMessage.tags['ban-duration'];
+            final restrictedBy = ircMessage.restrictedBy;
+            final deleted =
+                banDuration == null &&
+                restrictedBy == null &&
+                ircMessage.command == Command.clearMessage;
+            final l = context.l10n;
+            const labelStyle = TextStyle(fontWeight: messageHeaderFontWeight);
 
             renderMessage = Opacity(
               opacity: 0.5,
@@ -616,28 +878,41 @@ class ChatMessage extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 4,
                 children: [
-                  if (banDuration == null)
-                    if (ircMessage.command == Command.clearMessage)
-                      Text(
-                        context.l10n.chatMessageDeleted,
-                        style: const TextStyle(
-                          fontWeight: messageHeaderFontWeight,
-                        ),
-                      )
-                    else
-                      Text(
-                        context.l10n.chatPermanentlyBanned,
-                        style: const TextStyle(
-                          fontWeight: messageHeaderFontWeight,
-                        ),
-                      )
-                  else
-                    Text(
-                      timedOutLabel(int.parse(banDuration), context.l10n),
-                      style: const TextStyle(
-                        fontWeight: messageHeaderFontWeight,
-                      ),
+                  Text(switch ((
+                    int.tryParse(banDuration ?? ''),
+                    restrictedBy?.moderator,
+                  )) {
+                    (1, final moderator?) => l.chatMessagePurgedBy(
+                      moderator: moderator,
                     ),
+                    (final seconds?, final moderator?) =>
+                      l.chatMessageTimedOutBy(
+                        duration: _compactTimeout(
+                          Duration(seconds: seconds),
+                          l,
+                        ),
+                        moderator: moderator,
+                      ),
+                    (final seconds?, null) => timedOutLabel(seconds, l),
+                    (null, final moderator?) => l.chatMessageBannedBy(
+                      moderator: moderator,
+                    ),
+                    (null, null) when deleted => switch (ircMessage.moderator) {
+                      final moderator? => l.chatMessageDeletedBy(
+                        moderator: moderator,
+                      ),
+                      null => l.chatMessageDeleted,
+                    },
+                    (null, null) => l.chatPermanentlyBanned,
+                  }, style: labelStyle),
+                  if (ircMessage.moderator case final moderator? when !deleted)
+                    Text(
+                      l.chatMessageDeletedBy(moderator: moderator),
+                      style: labelStyle,
+                    ),
+                  if (restrictedBy?.reason case final reason?
+                      when reason.isNotEmpty)
+                    Text(l.chatMessageModReason(reason: reason)),
                   Text.rich(
                     TextSpan(
                       children: ircMessage.generateSpan(
@@ -774,6 +1049,7 @@ class ChatMessage extends StatelessWidget {
         // Check if this is a reply message in reply thread context for indentation
         final isReplyInThread =
             isInReplyThread &&
+            !showReplyHeader &&
             ircMessage.tags['reply-parent-display-name'] != null &&
             ircMessage.tags['reply-parent-msg-body'] != null;
 
@@ -844,10 +1120,29 @@ class ChatMessage extends StatelessWidget {
         final hasOptions =
             ircMessage.command == Command.privateMessage ||
             ircMessage.command == Command.userState;
+        final canDelete = _inChat && _canDelete;
+        final canTimeOut = _inChat && _canTimeOut;
+        final swipeTimeout = canTimeOut ? _swipeTimeout : null;
         final finalMessage = Semantics(
           onLongPressHint: hasOptions
               ? context.l10n.chatMessageOptionsHint
               : context.l10n.chatCopyMessageHint,
+          customSemanticsActions: canDelete || swipeTimeout != null
+              ? {
+                  if (canDelete)
+                    CustomSemanticsAction(
+                      label: context.l10n.chatDeleteMessage,
+                    ): () =>
+                        _delete(context),
+                  if (swipeTimeout != null)
+                    CustomSemanticsAction(
+                      label: context.l10n.chatSwipeTimeoutAction(
+                        duration: _timeoutWords(swipeTimeout, context.l10n),
+                      ),
+                    ): () =>
+                        _timeOut(context, swipeTimeout),
+                }
+              : null,
           child: InkWell(
             onTap: () {
               FocusScope.of(context).unfocus();
@@ -860,7 +1155,15 @@ class ChatMessage extends StatelessWidget {
           ),
         );
 
-        return finalMessage;
+        if (swipeTimeout == null || !_canSwipe) return finalMessage;
+        return ModerationSwipe(
+          deleteLabel: context.l10n.chatSwipeDelete,
+          timeoutLabel: _compactTimeout(swipeTimeout, context.l10n),
+          onDelete: () => _delete(context, swiped: true),
+          onTimeout: () => _timeOut(context, swipeTimeout, swiped: true),
+          onHold: onScrollHold ?? chatStore.holdScroll,
+          child: finalMessage,
+        );
       },
     );
   }

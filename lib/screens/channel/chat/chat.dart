@@ -486,6 +486,8 @@ class _ChatState extends State<Chat> {
       chatStore,
       message.command,
       message.tags['ban-duration'],
+      message.moderator,
+      message.restrictedBy,
     );
     final cached = _rows[message];
     if (cached != null && cached.$1 == stale) return cached.$2;
@@ -577,6 +579,7 @@ class _ChatState extends State<Chat> {
               },
               overrideChannelIdToUserTwitch: channelIdToUserTwitch,
               overrideCurrentChannelId: currentChannelId,
+              onScrollHold: chatTabsStore!.holdMergedScroll,
             ),
           );
         },

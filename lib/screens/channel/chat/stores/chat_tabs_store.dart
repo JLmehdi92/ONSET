@@ -166,7 +166,8 @@ abstract class ChatTabsStoreBase with Store {
   @readonly
   var _mergedRenderedMessages = <MergedMessage>[];
 
-  var _mergedRenderedStates = <(Command, String?)>[];
+  var _mergedRenderedStates =
+      <(Command, String?, String?, ({String moderator, String reason})?)>[];
 
   /// Timer that drives merged message rendering at a fixed cadence.
   Timer? _mergedRenderTimer;
@@ -228,9 +229,13 @@ abstract class ChatTabsStoreBase with Store {
   }
 
   /// Collects, sorts, and caps all messages from all tabs.
+  Set<String> _removedIds() => {
+    for (final tab in _tabs) ...?tab.chatStore?.removedLineIds,
+  };
+
   List<MergedMessage> _computeAllMergedMessages() {
     final allMessages = <MergedMessage>[];
-    final seenIds = <String>{};
+    final seenIds = _removedIds();
     for (final tab in _tabs) {
       if (tab.chatStore == null) continue;
       _collectMessages(tab.chatStore!, allMessages, seenIds);
@@ -243,7 +248,7 @@ abstract class ChatTabsStoreBase with Store {
   /// Instead of sorting all 50k messages, sorts at most k*100 items.
   List<MergedMessage> _computeRecentMergedMessages() {
     final recent = <MergedMessage>[];
-    final seenIds = <String>{};
+    final seenIds = _removedIds();
     for (final tab in _tabs) {
       if (tab.chatStore == null) continue;
       _collectMessages(
@@ -272,14 +277,31 @@ abstract class ChatTabsStoreBase with Store {
     return _mergedRenderedMessages;
   }
 
+  var _mergedScrollHolds = 0;
+
+  void holdMergedScroll(bool hold) {
+    if (hold) {
+      _mergedScrollHolds++;
+      return;
+    }
+    if (_mergedScrollHolds == 0) return;
+    _mergedScrollHolds--;
+    if (_mergedScrollHolds == 0) _refreshMergedMessages();
+  }
+
   /// Refreshes the rendered merged messages. Called by the render timer.
   @action
   void _refreshMergedMessages() {
-    if (!_mergedAutoScroll) return;
+    if (!_mergedAutoScroll || _mergedScrollHolds > 0) return;
     final next = _computeRecentMergedMessages();
     final states = [
       for (final m in next)
-        (m.ircMessage.command, m.ircMessage.tags['ban-duration']),
+        (
+          m.ircMessage.command,
+          m.ircMessage.tags['ban-duration'],
+          m.ircMessage.moderator,
+          m.ircMessage.restrictedBy,
+        ),
     ];
     final previous = _mergedRenderedMessages;
     if (next.length == previous.length &&
@@ -340,7 +362,9 @@ abstract class ChatTabsStoreBase with Store {
     this.chatRulesService,
     this.chatHistoryService,
     this.viewerActionsService,
-  }) {
+    @visibleForTesting
+    ChatStore Function(String channelId, String channelLogin)? createChatStore,
+  }) : _createChatStoreOverride = createChatStore {
     // Enable wakelock once for all chat tabs
     if (settingsStore.keepScreenAwake) {
       WakelockPlus.enable();
@@ -379,12 +403,18 @@ abstract class ChatTabsStoreBase with Store {
     });
   }
 
+  final ChatStore Function(String channelId, String channelLogin)?
+  _createChatStoreOverride;
+
   /// Creates a ChatStore for a given channel.
   ChatStore _createChatStore({
     required String channelId,
     required String channelLogin,
     required String displayName,
   }) {
+    if (_createChatStoreOverride case final create?) {
+      return create(channelId, channelLogin);
+    }
     return ChatStore(
       twitchApi: twitchApi,
       whispers: whisperStore,

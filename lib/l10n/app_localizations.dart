@@ -2006,6 +2006,18 @@ abstract class AppLocalizations {
   /// **'Message timestamps'**
   String get settingsTimestamps;
 
+  /// Settings › Chat › Message appearance: a switch, on by default, for the time above each message and the date between days in the message list of a viewer’s user card (the sheet that opens on a name in chat). The times show only while the chat's own message timestamps are off.
+  ///
+  /// In en, this message translates to:
+  /// **'Times on the user card'**
+  String get settingsUserCardTimes;
+
+  /// Settings › Chat › Message appearance: under “Times on the user card”.
+  ///
+  /// In en, this message translates to:
+  /// **'Shows the time and date of each message on a viewer’s card.'**
+  String get settingsUserCardTimesDetail;
+
   /// Settings › Chat › Message appearance, and the chat menu: a switch that adjusts viewers’ name colors that are hard to read on the background. On by default.
   ///
   /// In en, this message translates to:
@@ -9335,6 +9347,39 @@ abstract class AppLocalizations {
   /// **'Message deleted'**
   String get chatMessageDeleted;
 
+  /// Above a message a moderator deleted, shown instead of chatMessageDeleted to moderators and the broadcaster when Twitch’s moderation feed says who deleted it. moderator is that moderator’s display name. Wraps in a narrow chat (240 dp side chat).
+  ///
+  /// In en, this message translates to:
+  /// **'Deleted by {moderator}'**
+  String chatMessageDeletedBy({required String moderator});
+
+  /// Above the messages of someone timed out, shown instead of chatTimedOutForLength to moderators and the broadcaster when Twitch’s moderation feed says who timed them out (Twitch’s own chat line then goes while one of these messages is on screen). duration is the timeout’s length as short as the swipe labels (chatSwipeMinutes, chatSwipeHours, chatSwipeDays, or a length in seconds); a 1-second timeout shows chatMessagePurgedBy instead. moderator is that moderator’s display name. Wraps in a narrow chat (240 dp side chat).
+  ///
+  /// In en, this message translates to:
+  /// **'Timed out for {duration} by {moderator}'**
+  String chatMessageTimedOutBy({
+    required String duration,
+    required String moderator,
+  });
+
+  /// Like chatMessageTimedOutBy for a 1-second timeout (a purge: it only hides the person’s messages). moderator is that moderator’s display name. Wraps in a narrow chat (240 dp side chat).
+  ///
+  /// In en, this message translates to:
+  /// **'Purged by {moderator}'**
+  String chatMessagePurgedBy({required String moderator});
+
+  /// Above the messages of someone banned, shown instead of chatPermanentlyBanned to moderators and the broadcaster when Twitch’s moderation feed says who banned them (Twitch’s own chat line then goes while one of these messages is on screen). moderator is that moderator’s display name. Wraps in a narrow chat (240 dp side chat).
+  ///
+  /// In en, this message translates to:
+  /// **'Banned by {moderator}'**
+  String chatMessageBannedBy({required String moderator});
+
+  /// Under chatMessageTimedOutBy, chatMessagePurgedBy or chatMessageBannedBy (and under chatMessageDeletedBy when the message was deleted too), right above the message, when the moderator typed a reason; only on that person’s newest message. reason is their own words, quoted as written. Wraps in a narrow chat (240 dp side chat).
+  ///
+  /// In en, this message translates to:
+  /// **'Reason: “{reason}”'**
+  String chatMessageModReason({required String reason});
+
   /// Above the messages of someone banned.
   ///
   /// In en, this message translates to:
@@ -9964,6 +10009,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Following since {date}'**
   String chatUserFollowingSince({required String date});
+
+  /// For a moderator, the heading of the user card's list of all that user's messages in the channel, loaded from Twitch page by page (in place of « Recent messages »).
+  ///
+  /// In en, this message translates to:
+  /// **'Message history'**
+  String get chatUserMessageHistory;
+
+  /// For a moderator, under the user card's « Message history » heading: how many messages that user has sent in the channel, as Twitch's moderation logs count them.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} message in this channel} other{{count} messages in this channel}}'**
+  String chatUserMessageCount({required int count});
+
+  /// Like chatUserMessageCount when Twitch counts only up to count (1,000) and the user has sent more.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{More than {count} message in this channel} other{More than {count} messages in this channel}}'**
+  String chatUserMessageCountMore({required int count});
+
+  /// For a moderator, after the user card's message count (only when not zero): how many times that user was timed out in the channel, as Twitch's moderation logs count them. As short as possible.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} timeout} other{{count} timeouts}}'**
+  String chatUserTimeoutCount({required int count});
+
+  /// Like chatUserTimeoutCount when Twitch counts only up to count (99) and the user was timed out more often. As short as possible.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}+ timeouts'**
+  String chatUserTimeoutCountMore({required int count});
+
+  /// For a moderator, after the user card's message count (only when not zero): how many times that user was banned in the channel, as Twitch's moderation logs count them. As short as possible.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} ban} other{{count} bans}}'**
+  String chatUserBanCount({required int count});
+
+  /// Like chatUserBanCount when Twitch counts only up to count (99) and the user was banned more often. As short as possible.
+  ///
+  /// In en, this message translates to:
+  /// **'{count}+ bans'**
+  String chatUserBanCountMore({required int count});
+
+  /// Joins the parts of the user card's count line: start is the line so far (chatUserMessageCount or chatUserMessageCountMore, then with chatUserTimeoutCount added), next is the part added after it (chatUserTimeoutCount or chatUserBanCount, or their More forms). One line in a 384 dp panel; wraps if needed.
+  ///
+  /// In en, this message translates to:
+  /// **'{start} · {next}'**
+  String chatUserCardCounts({required String start, required String next});
+
+  /// For a moderator, the user card when Twitch has no message from that user in the channel.
+  ///
+  /// In en, this message translates to:
+  /// **'No messages in this channel'**
+  String get chatUserNoMessageHistory;
+
+  /// A quiet line at the top of the moderator's message history on the user card, once the user's first message in the channel is shown.
+  ///
+  /// In en, this message translates to:
+  /// **'No older messages'**
+  String get chatUserMessageHistoryEnd;
+
+  /// Screen-reader label of the small spinner shown while older messages of the user's history load on the user card.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading older messages'**
+  String get chatUserMessageHistoryLoading;
 
   /// The title of the sheet over a message hidden by the chat filters.
   ///
@@ -14034,6 +14145,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bonus collected: +{points}'**
   String pointsBonusCollected({required String points});
+
+  /// Short label shown with a trash icon behind a chat message a moderator swipes left (to delete it). One or two words; beside the icon in a 240 dp wide chat it may end in an ellipsis.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get chatSwipeDelete;
+
+  /// The timeout length shown next to a timer icon behind a chat message a moderator swipes right (to time out its author), in minutes, as short as possible: it must fit beside the icon in a 240 dp wide chat.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} min} other{{count} min}}'**
+  String chatSwipeMinutes({required int count});
+
+  /// The timeout length shown next to a timer icon behind a chat message a moderator swipes right (to time out its author), in hours, as short as possible: it must fit beside the icon in a 240 dp wide chat.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} h} other{{count} h}}'**
+  String chatSwipeHours({required int count});
+
+  /// The timeout length shown next to a timer icon behind a chat message a moderator swipes right (to time out its author), in days (a week reads 7 days), as short as possible: it must fit beside the icon in a 240 dp wide chat.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{{count} day} other{{count} days}}'**
+  String chatSwipeDays({required int count});
+
+  /// What a screen reader offers as an action on a chat message a moderator can time out, and the timeout pills of the message's long-press menu. duration is the timeout length, worded like the timeout notices (it may read “1 second (purge)”).
+  ///
+  /// In en, this message translates to:
+  /// **'Time out for {duration}'**
+  String chatSwipeTimeoutAction({required String duration});
+
+  /// Snack bar when a moderator taps Undo after timing someone out, but that person was banned in the meantime: the ban stays and nothing is lifted. name is the person's display name.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} is banned now. Nothing to undo.'**
+  String chatSwipeUndoBanned({required String name});
+
+  /// A quiet line shown once at the top of a chat message's long-press menu to a moderator while swiping to moderate is on, until their first swipe. It wraps in a 360 dp sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip: swipe a message left to delete it, or right to time out its author.'**
+  String get chatSwipeTip;
+
+  /// The row of a chat message's long-press menu that bans its author (after a confirmation). name is the author's display name.
+  ///
+  /// In en, this message translates to:
+  /// **'Ban {name}'**
+  String chatBanUser({required String name});
+
+  /// Switch in the mod tools: swiping a chat message deletes it (left) or times out its author (right).
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe to moderate'**
+  String get modToolsSwipeToModerate;
+
+  /// Second line under the “Swipe to moderate” switch of the mod tools: what each direction does. A full sentence of two lines at most in a 360 dp sheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Swipe left to delete, right to time out the author.'**
+  String get modToolsSwipeToModerateDetail;
+
+  /// Caption above the timeout lengths a moderator picks for the right swipe on a chat message, in the mod tools.
+  ///
+  /// In en, this message translates to:
+  /// **'Timeout length for a right swipe'**
+  String get modToolsSwipeTimeoutLength;
 }
 
 class _AppLocalizationsDelegate

@@ -1162,6 +1162,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsTimestamps => 'Message timestamps';
 
   @override
+  String get settingsUserCardTimes => 'Times on the user card';
+
+  @override
+  String get settingsUserCardTimesDetail =>
+      'Shows the time and date of each message on a viewer’s card.';
+
+  @override
   String get settingsReadableNameColors => 'Readable name colors';
 
   @override
@@ -7003,6 +7010,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get chatMessageDeleted => 'Message deleted';
 
   @override
+  String chatMessageDeletedBy({required String moderator}) {
+    return 'Deleted by $moderator';
+  }
+
+  @override
+  String chatMessageTimedOutBy({
+    required String duration,
+    required String moderator,
+  }) {
+    return 'Timed out for $duration by $moderator';
+  }
+
+  @override
+  String chatMessagePurgedBy({required String moderator}) {
+    return 'Purged by $moderator';
+  }
+
+  @override
+  String chatMessageBannedBy({required String moderator}) {
+    return 'Banned by $moderator';
+  }
+
+  @override
+  String chatMessageModReason({required String reason}) {
+    return 'Reason: “$reason”';
+  }
+
+  @override
   String get chatPermanentlyBanned => 'Permanently banned';
 
   @override
@@ -7441,6 +7476,85 @@ class AppLocalizationsEn extends AppLocalizations {
   String chatUserFollowingSince({required String date}) {
     return 'Following since $date';
   }
+
+  @override
+  String get chatUserMessageHistory => 'Message history';
+
+  @override
+  String chatUserMessageCount({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString messages in this channel',
+      one: '$countString message in this channel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatUserMessageCountMore({required int count}) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'More than $countString messages in this channel',
+      one: 'More than $countString message in this channel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatUserTimeoutCount({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count timeouts',
+      one: '$count timeout',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatUserTimeoutCountMore({required int count}) {
+    return '$count+ timeouts';
+  }
+
+  @override
+  String chatUserBanCount({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count bans',
+      one: '$count ban',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatUserBanCountMore({required int count}) {
+    return '$count+ bans';
+  }
+
+  @override
+  String chatUserCardCounts({required String start, required String next}) {
+    return '$start · $next';
+  }
+
+  @override
+  String get chatUserNoMessageHistory => 'No messages in this channel';
+
+  @override
+  String get chatUserMessageHistoryEnd => 'No older messages';
+
+  @override
+  String get chatUserMessageHistoryLoading => 'Loading older messages';
 
   @override
   String get chatFilteredTitle => 'Message hidden';
@@ -10716,4 +10830,69 @@ class AppLocalizationsEn extends AppLocalizations {
   String pointsBonusCollected({required String points}) {
     return 'Bonus collected: +$points';
   }
+
+  @override
+  String get chatSwipeDelete => 'Delete';
+
+  @override
+  String chatSwipeMinutes({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count min',
+      one: '$count min',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSwipeHours({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count h',
+      one: '$count h',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSwipeDays({required int count}) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days',
+      one: '$count day',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String chatSwipeTimeoutAction({required String duration}) {
+    return 'Time out for $duration';
+  }
+
+  @override
+  String chatSwipeUndoBanned({required String name}) {
+    return '$name is banned now. Nothing to undo.';
+  }
+
+  @override
+  String get chatSwipeTip =>
+      'Tip: swipe a message left to delete it, or right to time out its author.';
+
+  @override
+  String chatBanUser({required String name}) {
+    return 'Ban $name';
+  }
+
+  @override
+  String get modToolsSwipeToModerate => 'Swipe to moderate';
+
+  @override
+  String get modToolsSwipeToModerateDetail =>
+      'Swipe left to delete, right to time out the author.';
+
+  @override
+  String get modToolsSwipeTimeoutLength => 'Timeout length for a right swipe';
 }

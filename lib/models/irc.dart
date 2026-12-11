@@ -77,6 +77,8 @@ class IRCMessage {
   List<String>? split;
   bool? action;
   bool? mention;
+  String? moderator;
+  ({String moderator, String reason})? restrictedBy;
   final VoidCallback? actionCallback;
   final String? actionLabel;
 
@@ -301,17 +303,20 @@ class IRCMessage {
     messages.asMap().forEach((i, message) {
       if (message.user == bannedUser) {
         if (message.command != Command.clearChat ||
-            (banDuration != null &&
-                message.tags['ban-duration'] != banDuration)) {
+            message.tags['ban-duration'] != banDuration ||
+            message.restrictedBy != null) {
           marked = true;
         }
 
         // Mark the message for removal.
         messages[i].command = Command.clearChat;
+        messages[i].restrictedBy = null;
 
         // If timed-out, indicate the duration.
         if (banDuration != null) {
           messages[i].tags['ban-duration'] = banDuration;
+        } else {
+          messages[i].tags.remove('ban-duration');
         }
       }
     });
@@ -321,10 +326,13 @@ class IRCMessage {
       if (bufferedMessage.user == bannedUser) {
         // Mark the message for removal.
         bufferedMessages[i].command = Command.clearChat;
+        bufferedMessages[i].restrictedBy = null;
 
         // If timed-out, indicate the duration.
         if (banDuration != null) {
           bufferedMessages[i].tags['ban-duration'] = banDuration;
+        } else {
+          bufferedMessages[i].tags.remove('ban-duration');
         }
       }
     });

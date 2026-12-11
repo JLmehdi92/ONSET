@@ -33,7 +33,12 @@ void main() {
       () => store.pinMessage(any()),
     ).thenAnswer((_) async => ViewerActionOutcome.done);
     when(
-      () => store.moderate(any(), userId: any(named: 'userId')),
+      () => store.moderate(
+        any(),
+        userId: any(named: 'userId'),
+        messageId: any(named: 'messageId'),
+        sayInChat: any(named: 'sayInChat'),
+      ),
     ).thenAnswer((_) async => (ok: true, message: 'Message deleted.'));
     await pumpChatMessage(tester, IRCMessage.fromString(_line), store);
     await tester.longPress(find.byType(ChatMessage).first);
@@ -66,12 +71,16 @@ void main() {
     );
     await tester.tap(find.text('Delete message'));
     await tester.pumpAndSettle();
-    final command =
-        verify(
-              () => store.moderate(captureAny(), userId: any(named: 'userId')),
-            ).captured.single
-            as DeleteMessageCommand;
-    expect(command.messageId, 'msg-1');
+    final captured = verify(
+      () => store.moderate(
+        captureAny(),
+        userId: any(named: 'userId'),
+        messageId: any(named: 'messageId'),
+        sayInChat: captureAny(named: 'sayInChat'),
+      ),
+    ).captured;
+    expect((captured.first as DeleteMessageCommand).messageId, 'msg-1');
+    expect(captured.last, isTrue);
     expect(find.byType(BottomSheet), findsNothing);
   });
 
